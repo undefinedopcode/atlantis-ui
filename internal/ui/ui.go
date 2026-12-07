@@ -50,6 +50,10 @@ type Node struct {
 	Cells  []string
 	// Log is a log's lines and what to show of them.
 	Log *Log
+	// Items are a select's choices or a tabs' tabs; Values a sparkline's
+	// points.
+	Items  []string
+	Values []float64
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -101,6 +105,12 @@ type Props struct {
 	Aligns     []string
 	Sort       *int
 	Descending bool
+	// Checked is a checkbox's or switch's state; Progress a progress
+	// bar's fraction (0 to 1); Range a sparkline's bottom and top (nil:
+	// its values').
+	Checked  bool
+	Progress float32
+	Range    *[2]float32
 }
 
 // Theme is the UI's colours, and its font size relative to the
@@ -192,7 +202,14 @@ type Tree struct {
 	lists               map[string]*listState
 	pictures            map[string]*picture
 	logs                map[string]*logCache
-	pointer             image.Point
+	// open is the select whose popup shows (its key); popupFrom the
+	// popup's first box in boxes (0: none).
+	open      string
+	popupFrom int
+	// Refresh renders again after a change the tree made itself (a
+	// select opened): the app's render, or nil to lay out t.root again.
+	Refresh func()
+	pointer image.Point
 }
 
 // New makes an empty tree with the default theme and the Go fonts.
@@ -236,6 +253,11 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	}
 	layout.Compute(lroot, t.w, t.h)
 	t.place()
+	if t.open != "" {
+		t.buildPopup()
+	} else {
+		t.popupFrom = 0
+	}
 	for _, k := range []*string{&t.hover, &t.press, &t.focus} {
 		if t.byKey[*k] == nil || !t.byKey[*k].focusable {
 			*k = ""
@@ -363,6 +385,16 @@ func (t *Tree) signature(b *box) uint64 {
 	if b.n.Type == "tablerow" {
 		fmt.Fprint(h, b.n.Cells, p.Aligns, b.columns())
 	}
+	switch b.n.Type {
+	case "checkbox", "switch", "tab", "option":
+		fmt.Fprint(h, p.Checked)
+	case "progress":
+		fmt.Fprint(h, p.Progress)
+	case "sparkline":
+		fmt.Fprint(h, b.n.Values, p.Range)
+	case "select":
+		fmt.Fprint(h, b.n.Items, or(p.Selected, -1), p.Placeholder, t.open == b.key)
+	}
 	if c := b.log; c != nil {
 		l := b.n.Log
 		fmt.Fprint(h, c.version, c.filter, len(c.shown), l.Highlight, l.Numbers, l.Marks)
@@ -380,6 +412,13 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	key := path
 	if n.ID != "" {
 		key = "#" + n.ID
+	}
+	if n.Type == "select" {
+		k := key
+		if t.byKey[k] != nil {
+			k += "@" + path
+		}
+		n.OnClick = t.selectClick(k)
 	}
 	b := &box{n: n, key: key, parent: parent, clickable: n.OnClick != nil}
 	b.focusable = b.clickable
@@ -502,8 +541,11 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		s.ScrolledMinContent = true
 		s.ScrollbarWidth = scrollbarW
 		s.Grow = 1
-	default: // column, box
+	default: // column, box, and the widgets
 		s.Direction = layout.Column
+		if c, ok := t.buildWidget(b, n, &s, size); ok && c != nil {
+			children = c
+		}
 	}
 	applyProps(&s, n.Props)
 	ln.Style = s
@@ -852,7 +894,9 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 			paint.Fill(area, paint.Rect{X0: x, Y0: in.Y0, X1: x + 2, Y1: in.Y1}.Bounds(), th.Accent)
 		}
 	default:
-		t.paintPlain(dst, b)
+		if !t.paintWidget(dst, b, in) {
+			t.paintPlain(dst, b)
+		}
 	}
 }
 
@@ -1117,7 +1161,11 @@ func (t *Tree) restate(ks ...string) []image.Rectangle {
 
 // hit is the topmost clickable box at p.
 func (t *Tree) hit(p image.Point) *box {
-	for i := len(t.boxes) - 1; i >= 0; i-- {
+	stop := 0
+	if t.inPopup(p) {
+		stop = t.popupFrom
+	}
+	for i := len(t.boxes) - 1; i >= stop; i-- {
 		if b := t.boxes[i]; b.focusable && b.rect.Contains(p) && b.clip.Contains(p) {
 			return b
 		}
@@ -1262,6 +1310,15 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		dirty = t.restate(t.hover, key)
 		t.hover = key
 	}
+	if kind == input.MouseDown && t.open != "" && !t.inPopup(p) && (b == nil || b.key != t.open) {
+		t.open = ""
+		t.refresh()
+		b = t.hit(p)
+		key = ""
+		if b != nil {
+			key = b.key
+		}
+	}
 	switch {
 	case kind == input.MouseDown && button == input.ButtonLeft:
 		if b != nil {
@@ -1309,6 +1366,14 @@ func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled 
 		if dirty, call, ok := t.listKey(b, k); ok {
 			return dirty, call, true
 		}
+	}
+	if b := t.byKey[t.focus]; b != nil {
+		if dirty, call, ok := t.widgetKey(b, k); ok {
+			return dirty, call, true
+		}
+	}
+	if k.Code == input.KeyEsc && t.open != "" {
+		return nil, t.selectClick(t.open), true
 	}
 	switch {
 	case k.Code == input.KeyTab || k.Code == input.KeyBackTab:

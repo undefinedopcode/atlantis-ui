@@ -85,6 +85,11 @@ func Load(path string, o Options) (*App, error) {
 		o.Log = io.Discard
 	}
 	a := &App{tree: ui.New(), opts: o, termTheme: !o.DefaultTheme}
+	a.tree.Refresh = func() { // a select opened or closed: render again
+		if a.L != nil {
+			a.rerender()
+		}
+	}
 	L := lua.NewState(lua.Options{SkipOpenLibs: true})
 	a.L = L
 	libs := []struct {

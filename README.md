@@ -42,6 +42,15 @@ are puddle's, in pixels. Nodes:
   thousands
 - `image`: `src` (PNG, JPEG, GIF, WebP, beside the script), `fit`
   (`contain`, `cover`, `fill`)
+- `checkbox`, `switch`: `checked`, `on_change(checked)`
+- `select`: a dropdown of `items`, with `selected`, `on_select`,
+  `placeholder`; arrows choose while it's closed, Enter opens it, Esc
+  or a press elsewhere closes it
+- `tabs`: `items`, `selected`, `on_select` (the content is yours to
+  show); Left and Right move between them
+- `progress`: `value` from 0 to 1, `color`
+- `sparkline`: `values`, `min`, `max` (else the values'), `color`;
+  40 pixels high unless `height` says
 - `log`: lines in a monospace font, `source` a `log.new()` (or a list of
   strings), only those in view drawn: `filter` and `highlight` (any
   case), `marks = {{"ERROR", "red"}, ...}` (a line's colour, from the
@@ -77,7 +86,8 @@ file not there yet), `l:append(...)`, `l:clear()`, `l:count(text)`,
 `l:tail(n)`, `l:status()`, `#l`; with `--unsafe`, `l:run{"journalctl",
 "-f"}`. Without `--unsafe` a script follows only files named after it on
 the command line (`atlui logs.lua /var/log/app.log`, its `arg[1]`).
-`examples/logs.lua` is a log viewer.
+`examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
+smaller widgets.
 
 `require("atlantis")` reaches the server the pane belongs to
 (`$REX_SERVER`), through its command line: `rex` or `atlantis` from

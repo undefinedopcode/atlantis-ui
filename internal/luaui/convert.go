@@ -14,10 +14,11 @@ import (
 )
 
 // types are the node types ui.<type>{...} makes.
-var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log"}
+var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select"}
 
 // textTypes take a string as their first item: their text.
-var textTypes = map[string]bool{"label": true, "button": true, "card": true}
+var textTypes = map[string]bool{"checkbox": true, "switch": true, "label": true, "button": true, "card": true}
 
 // node converts what render returned into a ui.Node. A string is a
 // label; nil and false are left out of their parent.
@@ -62,6 +63,44 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 	}
 	if f, ok := t.RawGetString("on_sort").(*lua.LFunction); ok {
 		n.OnSort = a.indexCallback(f)
+	}
+	if f, ok := t.RawGetString("on_change").(*lua.LFunction); ok && (n.Type == "checkbox" || n.Type == "switch") {
+		n.OnChange = nil // on_change(checked), on a click
+		n.OnClick = func() {
+			a.call(f, 0, lua.LBool(!n.Props.Checked))
+			a.rerender()
+		}
+	}
+	if items, ok := t.RawGetString("items").(*lua.LTable); ok {
+		n.Items = cells(items)
+	}
+	if vs, ok := t.RawGetString("values").(*lua.LTable); ok {
+		for i := 1; i <= vs.MaxN(); i++ {
+			f, _ := vs.RawGetInt(i).(lua.LNumber)
+			n.Values = append(n.Values, float64(f))
+		}
+	}
+	lo, okLo := t.RawGetString("min").(lua.LNumber)
+	hi, okHi := t.RawGetString("max").(lua.LNumber)
+	if okLo || okHi {
+		r := [2]float32{float32(lo), float32(hi)}
+		if !okLo || !okHi { // the other end from the values
+			var vlo, vhi float64
+			for i, v := range n.Values {
+				if i == 0 || v < vlo {
+					vlo = v
+				}
+				if i == 0 || v > vhi {
+					vhi = v
+				}
+			}
+			if !okLo {
+				r[0] = float32(min(vlo, float64(hi)))
+			} else {
+				r[1] = float32(max(vhi, float64(lo)))
+			}
+		}
+		n.Props.Range = &r
 	}
 	if n.Type == "log" {
 		if err := a.logNode(n, t, where); err != nil {
@@ -123,7 +162,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	fp := func() *float32 { f := num(); return &f }
 	switch k {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
-		"source", "filter", "highlight", "numbers", "marks":
+		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -209,9 +248,12 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		p.Direction = lua.LVAsString(v)
 	case "follow":
 		p.Follow = lua.LVAsBool(v)
-	case "value":
+	case "value": // an input's text, or a progress bar's fraction
 		s := lua.LVAsString(v)
 		p.Value = &s
+		p.Progress = num()
+	case "checked":
+		p.Checked = lua.LVAsBool(v)
 	case "src":
 		s := lua.LVAsString(v)
 		if s != "" && !filepath.IsAbs(s) {

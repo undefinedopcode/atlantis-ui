@@ -110,3 +110,13 @@ func blend(p []byte, c color.RGBA, cov float32) {
 	l := func(dst, src uint8) uint8 { return uint8(float32(dst) + (float32(src)-float32(dst))*a + 0.5) }
 	p[0], p[1], p[2], p[3] = l(p[0], c.R), l(p[1], c.G), l(p[2], c.B), 255
 }
+
+// Overlaps is whether r and o share any area.
+func (r Rect) Overlaps(o Rect) bool {
+	return r.X0 < o.X1 && o.X0 < r.X1 && r.Y0 < o.Y1 && o.Y0 < r.Y1
+}
+
+// Center is r's middle pixel.
+func (r Rect) Center() image.Point {
+	return image.Pt(int((r.X0+r.X1)/2), int((r.Y0+r.Y1)/2))
+}
