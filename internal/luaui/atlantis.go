@@ -3,7 +3,8 @@ package luaui
 // The atlantis module: the multiplexer the UI runs in, through its
 // command line (`atlantis api call`, `atlantis events --json`, and its
 // other commands), so it reaches whatever server and sign-in the command
-// does.
+// does. The command is the pane's own server's ($REX_BIN_DIR's: atlantis,
+// or Rex's rex, which takes the same arguments), unless one is given.
 //
 //	local atl = require("atlantis")
 //	atl.call("session.list")            -- any API method: result, or nil, err
@@ -21,6 +22,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -42,7 +44,7 @@ type atlantisMod struct {
 func (a *App) atlantisModule(L *lua.LState) int {
 	m := &atlantisMod{a: a, cmd: a.opts.AtlantisCmd, handlers: map[string][]*lua.LFunction{}}
 	if m.cmd == "" {
-		m.cmd = "atlantis"
+		m.cmd = paneCLI(os.Getenv)
 	}
 	a.atl = m
 	t := L.NewTable()
@@ -124,6 +126,28 @@ func (a *App) atlantisModule(L *lua.LState) int {
 	t.RawSetString("here", here)
 	L.Push(t)
 	return 1
+}
+
+// paneCLI is the command for the server the pane is in: the one in
+// $REX_BIN_DIR, which Rex and atlantis both set (rex there when
+// $REX_SERVER, which only Rex sets, says the server is Rex's), else
+// atlantis on PATH. Their commands take the same arguments here.
+func paneCLI(getenv func(string) string) string {
+	dir := getenv("REX_BIN_DIR")
+	if dir == "" {
+		return "atlantis"
+	}
+	names := []string{"atlantis", "rex"}
+	if getenv("REX_SERVER") != "" {
+		names = []string{"rex", "atlantis"}
+	}
+	for _, n := range names {
+		p := filepath.Join(dir, n)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return "atlantis"
 }
 
 // flags turns {session = ..., client = ...} into the command's flags.

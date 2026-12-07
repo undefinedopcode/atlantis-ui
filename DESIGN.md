@@ -156,8 +156,9 @@ handles. When the engine and the client run on the same machine, a
 temporary file (`t=t`) might be faster, but atlantis turns it back into
 inline data anyway.
 
-Two limits to design around: atlantis's terminal keeps at most 10 MB of
-images per screen (libghostty's default), and Rex's iPad client refuses
+Two limits to design around: a terminal keeps at most 128 MiB of images
+per screen, in atlantis as in Rex's server (measured against Rex 1.0.2;
+libghostty's own default is 10 MB), and Rex's iPad client refuses
 snapshots over 64 MB.
 
 ## Risks and open questions
@@ -173,15 +174,13 @@ snapshots over 64 MB.
 - atlantis answers OSC 10/11 from the colours the viewing client sent
   (PuddleJumper sends its pane's scheme, and again when it changes), and
   without any with its default dark pair. With several clients viewing,
-  the last to send wins. A client that sends no theme gets a dark UI
-  even on a light terminal.
+  the block's owner's colours win (as its size does). A client that
+  sends no theme gets a dark UI even on a light terminal.
 - Mouse reports are per cell (SGR 1006). SGR-pixel reports (1016) would
   make drags and cursor placement exact, where clients send them.
 - Image memory: the tiles hold one pane's pixels as RGBA, decoded on the
-  server. A 2000×1200 px pane is 9.6 MB, just under atlantis's 10 MB per
-  screen; a 4K pane (33 MB) is over it, and tiles would be dropped. Either
-  atlantis raises the limit, or the engine draws at a lower scale and the
-  client stretches it.
+  server. A 4K pane is 33 MB, well inside the 128 MiB a screen keeps, but
+  it is in every snapshot, and an 8K one (133 MB) is over the limit.
 
 ## Plan
 

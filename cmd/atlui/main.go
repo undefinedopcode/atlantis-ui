@@ -22,7 +22,7 @@ func main() {
 	logPath := flag.String("log", "", "write the script's print output and errors to this file")
 	theme := flag.String("theme", "terminal", "colours: terminal (the terminal's, where it says) or default")
 	noAtl := flag.Bool("no-atlantis", false, "leave out the atlantis module")
-	atlCmd := flag.String("atlantis-cmd", os.Getenv("ATLUI_ATLANTIS"), "the command the atlantis module runs (default atlantis; $ATLUI_ATLANTIS)")
+	atlCmd := flag.String("atlantis-cmd", os.Getenv("ATLUI_ATLANTIS"), "the command the atlantis module runs ($ATLUI_ATLANTIS; default: the pane's server's, from $REX_BIN_DIR, else atlantis)")
 	shot := flag.String("png", "", "paint one frame of a 120x40 pane (9x18 cells) to this PNG and quit")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua")

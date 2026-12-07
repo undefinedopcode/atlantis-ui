@@ -159,3 +159,26 @@ end)`, Options{AtlantisCmd: cmd})
 		t.Fatalf("%q %q", a.tree.Find("got").Text, a.tree.Find("err").Text)
 	}
 }
+
+func TestPaneCLI(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"atlantis", "rex"} {
+		os.WriteFile(filepath.Join(dir, n), []byte("#!/bin/sh\n"), 0o755)
+	}
+	only := t.TempDir()
+	os.WriteFile(filepath.Join(only, "rex"), []byte("#!/bin/sh\n"), 0o755)
+	for _, c := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{nil, "atlantis"},
+		{map[string]string{"REX_BIN_DIR": dir}, filepath.Join(dir, "atlantis")},
+		{map[string]string{"REX_BIN_DIR": dir, "REX_SERVER": "unix:///x"}, filepath.Join(dir, "rex")},
+		{map[string]string{"REX_BIN_DIR": only}, filepath.Join(only, "rex")},
+		{map[string]string{"REX_BIN_DIR": t.TempDir()}, "atlantis"},
+	} {
+		if got := paneCLI(func(k string) string { return c.env[k] }); got != c.want {
+			t.Errorf("%v: %s, want %s", c.env, got, c.want)
+		}
+	}
+}
