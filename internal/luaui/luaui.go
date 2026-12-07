@@ -1,0 +1,445 @@
+// Package luaui runs a UI written in Lua, on atlantis's gopher-lua (Lua
+// 5.1 as Rex has it). A script describes its UI with the ui module and
+// hands a render function to ui.run; render is called again after every
+// handler and timer, and the tree repaints what changed.
+//
+//	local ui = require("ui")
+//	local n = 0
+//	ui.run{render = function()
+//	  return ui.column{padding = 24, gap = 12,
+//	    ui.label{"Clicked " .. n .. " times"},
+//	    ui.button{"Click", on_click = function() n = n + 1 end},
+//	  }
+//	end}
+package luaui
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"io"
+	"path/filepath"
+	"strings"
+	"time"
+
+	lua "github.com/yuin/gopher-lua"
+
+	"github.com/undefinedopcode/atlantis-graphics/internal/host"
+	"github.com/undefinedopcode/atlantis-graphics/internal/input"
+	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
+	"github.com/undefinedopcode/atlantis-graphics/internal/surface"
+	"github.com/undefinedopcode/atlantis-graphics/internal/ui"
+)
+
+// Options adjust how a script runs.
+type Options struct {
+	// Unsafe opens io and all of os; otherwise os has only time, clock,
+	// date, difftime and getenv.
+	Unsafe bool
+	// Log takes print, io.write to stdout, and errors (nil: discarded):
+	// the terminal is the UI's.
+	Log io.Writer
+}
+
+// App is a loaded script, ready for host.Run.
+type App struct {
+	L      *lua.LState
+	tree   *ui.Tree
+	opts   Options
+	render *lua.LFunction
+	onKey  *lua.LFunction
+	h      *host.Host
+	geo    surface.Geometry
+	timers []func() // started when the host is
+	errMsg string   // the last error, shown in place of the UI
+}
+
+// Load runs the script at path. It must call ui.run.
+func Load(path string, o Options) (*App, error) {
+	if o.Log == nil {
+		o.Log = io.Discard
+	}
+	a := &App{tree: ui.New(), opts: o}
+	L := lua.NewState(lua.Options{SkipOpenLibs: true})
+	a.L = L
+	libs := []struct {
+		name string
+		open lua.LGFunction
+	}{
+		{lua.LoadLibName, lua.OpenPackage}, {lua.BaseLibName, lua.OpenBase}, {lua.TabLibName, lua.OpenTable},
+		{lua.StringLibName, lua.OpenString}, {lua.MathLibName, lua.OpenMath}, {lua.CoroutineLibName, lua.OpenCoroutine},
+		{lua.OsLibName, lua.OpenOs},
+	}
+	if o.Unsafe {
+		libs = append(libs, struct {
+			name string
+			open lua.LGFunction
+		}{lua.IoLibName, lua.OpenIo})
+	}
+	for _, lib := range libs {
+		L.Push(L.NewFunction(lib.open))
+		L.Push(lua.LString(lib.name))
+		L.Call(1, 0)
+	}
+	a.guard()
+	dir := filepath.Dir(path)
+	pkg := L.GetGlobal("package").(*lua.LTable)
+	pkg.RawSetString("path", lua.LString(filepath.Join(dir, "?.lua")+";"+filepath.Join(dir, "?", "init.lua")))
+	L.PreloadModule("ui", a.module)
+
+	if err := L.DoFile(path); err != nil {
+		L.Close()
+		return nil, err
+	}
+	if a.render == nil {
+		L.Close()
+		return nil, errors.New("the script didn't call ui.run")
+	}
+	return a, nil
+}
+
+// guard keeps a script off the terminal: print and io.write go to the
+// log, stdin can't be read, and os.exit quits the UI.
+func (a *App) guard() {
+	L := a.L
+	L.SetGlobal("print", L.NewFunction(func(L *lua.LState) int {
+		var parts []string
+		for i := 1; i <= L.GetTop(); i++ {
+			parts = append(parts, L.ToStringMeta(L.Get(i)).String())
+		}
+		fmt.Fprintln(a.opts.Log, strings.Join(parts, "\t"))
+		return 0
+	}))
+	osT := L.GetGlobal("os").(*lua.LTable)
+	osT.RawSetString("exit", L.NewFunction(func(L *lua.LState) int { a.quit(); return 0 }))
+	if !a.opts.Unsafe {
+		keep := map[string]bool{"time": true, "clock": true, "date": true, "difftime": true, "getenv": true, "exit": true}
+		var drop []lua.LValue
+		osT.ForEach(func(k, _ lua.LValue) {
+			if !keep[lua.LVAsString(k)] {
+				drop = append(drop, k)
+			}
+		})
+		for _, k := range drop {
+			osT.RawSet(k, lua.LNil)
+		}
+		return
+	}
+	ioT := L.GetGlobal("io").(*lua.LTable)
+	refuse := L.NewFunction(func(L *lua.LState) int {
+		L.RaiseError("stdin is the UI's input")
+		return 0
+	})
+	ioT.RawSetString("read", refuse)
+	ioT.RawSetString("lines", refuse)
+	ioT.RawSetString("stdin", lua.LNil)
+	ioT.RawSetString("write", L.NewFunction(func(L *lua.LState) int {
+		for i := 1; i <= L.GetTop(); i++ {
+			io.WriteString(a.opts.Log, L.ToStringMeta(L.Get(i)).String())
+		}
+		return 0
+	}))
+}
+
+func (a *App) quit() {
+	if a.h != nil {
+		a.h.Quit()
+	}
+}
+
+func (a *App) module(L *lua.LState) int {
+	m := L.NewTable()
+	for _, typ := range types {
+		typ := typ
+		m.RawSetString(typ, L.NewFunction(func(L *lua.LState) int {
+			var t *lua.LTable
+			switch v := L.Get(1).(type) {
+			case *lua.LTable:
+				t = v
+			case lua.LString:
+				t = L.NewTable()
+				t.RawSetInt(1, v)
+			case *lua.LNilType:
+				t = L.NewTable()
+			default:
+				L.ArgError(1, "want a table (or the text)")
+			}
+			t.RawSetString("type", lua.LString(typ))
+			L.Push(t)
+			return 1
+		}))
+	}
+	fn := func(f lua.LGFunction) *lua.LFunction { return L.NewFunction(f) }
+	m.RawSetString("run", fn(func(L *lua.LState) int {
+		switch v := L.Get(1).(type) {
+		case *lua.LFunction:
+			a.render = v
+		case *lua.LTable:
+			a.render, _ = v.RawGetString("render").(*lua.LFunction)
+			a.onKey, _ = v.RawGetString("on_key").(*lua.LFunction)
+			if th, ok := v.RawGetString("theme").(*lua.LTable); ok {
+				if err := a.theme(th); err != nil {
+					L.RaiseError("ui.run: theme: %s", err)
+				}
+			}
+		}
+		if a.render == nil {
+			L.ArgError(1, "want a render function, or {render = fn, on_key = fn, theme = {...}}")
+		}
+		return 0
+	}))
+	m.RawSetString("quit", fn(func(L *lua.LState) int { a.quit(); return 0 }))
+	m.RawSetString("every", fn(func(L *lua.LState) int { return a.timer(L, true) }))
+	m.RawSetString("after", fn(func(L *lua.LState) int { return a.timer(L, false) }))
+	m.RawSetString("size", fn(func(L *lua.LState) int {
+		t := L.NewTable()
+		if g := a.geo; g.Cols > 0 {
+			px := g.Px()
+			for k, v := range map[string]int{"cols": g.Cols, "rows": g.Rows, "width": px.X, "height": px.Y,
+				"cell_width": g.CellW, "cell_height": g.CellH} {
+				t.RawSetString(k, lua.LNumber(v))
+			}
+		}
+		L.Push(t)
+		return 1
+	}))
+	m.RawSetString("focused", fn(func(L *lua.LState) int { L.Push(lua.LString(a.tree.Focused())); return 1 }))
+	L.Push(m)
+	return 1
+}
+
+func (a *App) theme(t *lua.LTable) (err error) {
+	th := &a.tree.Theme
+	t.ForEach(func(k, v lua.LValue) {
+		key := lua.LVAsString(k)
+		if key == "font_scale" {
+			th.FontScale = float32(lua.LVAsNumber(v))
+			return
+		}
+		c, e := parseHex(lua.LVAsString(v))
+		if e != nil {
+			err = fmt.Errorf("%s: %w", key, e)
+			return
+		}
+		dst := map[string]*color.RGBA{"bg": &th.BG, "panel": &th.Panel, "line": &th.Line, "fg": &th.FG, "dim": &th.Dim,
+			"accent": &th.Accent, "warning": &th.Warning, "button": &th.Button, "focus": &th.Focus}[key]
+		if dst == nil {
+			err = fmt.Errorf("no theme colour %q", key)
+			return
+		}
+		*dst = c
+	})
+	return err
+}
+
+// timer starts fn after ms milliseconds, again every ms if repeat. It
+// gives a handle whose stop() ends it.
+func (a *App) timer(L *lua.LState, repeat bool) int {
+	ms := L.CheckNumber(1)
+	f := L.CheckFunction(2)
+	if ms < 1 {
+		ms = 1
+	}
+	d := time.Duration(float64(ms) * float64(time.Millisecond))
+	stopped := false
+	var start func()
+	start = func() {
+		a.h.After(d, func() {
+			if stopped {
+				return
+			}
+			a.callback(f)()
+			if repeat && !stopped {
+				start()
+			}
+		})
+	}
+	if a.h != nil {
+		start()
+	} else {
+		a.timers = append(a.timers, start)
+	}
+	handle := L.NewTable()
+	handle.RawSetString("stop", L.NewFunction(func(L *lua.LState) int { stopped = true; return 0 }))
+	L.Push(handle)
+	return 1
+}
+
+// callback wraps a Lua handler: calling it runs f, then renders again.
+func (a *App) callback(f *lua.LFunction, args ...lua.LValue) func() {
+	return func() {
+		a.call(f, 0, args...)
+		a.rerender()
+	}
+}
+
+// call runs f, keeping its error to show. It gives f's results.
+func (a *App) call(f *lua.LFunction, nret int, args ...lua.LValue) []lua.LValue {
+	L := a.L
+	L.Push(f)
+	for _, v := range args {
+		L.Push(v)
+	}
+	if err := L.PCall(len(args), nret, nil); err != nil {
+		a.fail(err)
+		return nil
+	}
+	out := make([]lua.LValue, nret)
+	for i := nret - 1; i >= 0; i-- {
+		out[i] = L.Get(-1)
+		L.Pop(1)
+	}
+	return out
+}
+
+func (a *App) fail(err error) {
+	a.errMsg = err.Error()
+	fmt.Fprintln(a.opts.Log, "error:", a.errMsg)
+}
+
+// rerender calls render and puts its tree up, or the error if it fails.
+func (a *App) rerender() {
+	var root *ui.Node
+	if a.errMsg == "" {
+		out := a.call(a.render, 1)
+		if out != nil {
+			n, err := a.node(out[0], "render()")
+			if err != nil {
+				a.fail(err)
+			} else {
+				root = n
+			}
+		}
+	}
+	if a.errMsg != "" {
+		root = &ui.Node{Type: "column", Props: ui.Props{Padding: &layout.Edges{Left: 24, Right: 24, Top: 24, Bottom: 24}}, Children: []*ui.Node{
+			{Type: "card", Text: "The script failed", Children: []*ui.Node{
+				{Type: "label", Text: a.errMsg, Props: ui.Props{Style: "warning"}},
+				{Type: "label", Text: "r tries again; ctrl+c quits.", Props: ui.Props{Style: "dim"}},
+			}},
+		}}
+	}
+	dirty := a.tree.Set(root)
+	if a.h != nil {
+		for _, r := range dirty {
+			a.h.Invalidate(r)
+		}
+	}
+}
+
+// Resize implements host.App.
+func (a *App) Resize(h *host.Host, g surface.Geometry) {
+	first := a.h == nil
+	a.h, a.geo = h, g
+	px := g.Px()
+	a.tree.Resize(px.X, px.Y, g.CellH)
+	if first {
+		for _, start := range a.timers {
+			start()
+		}
+		a.timers = nil
+	}
+	a.rerender()
+	h.InvalidateAll()
+}
+
+// Event implements host.App.
+func (a *App) Event(h *host.Host, ev input.Event) {
+	switch e := ev.(type) {
+	case input.Mouse:
+		dirty, click := a.tree.Pointer(e.Kind, e.Button, h.Point(e))
+		for _, r := range dirty {
+			h.Invalidate(r)
+		}
+		if click != nil {
+			click()
+		}
+	case input.Key:
+		if e.Release {
+			return
+		}
+		name := KeyName(e)
+		if name == "ctrl+c" || name == "ctrl+q" {
+			h.Quit()
+			return
+		}
+		if a.errMsg != "" {
+			if name == "r" {
+				a.errMsg = ""
+				a.rerender()
+			}
+			return
+		}
+		dirty, click, handled := a.tree.Key(e)
+		for _, r := range dirty {
+			h.Invalidate(r)
+		}
+		if click != nil {
+			click()
+		}
+		if !handled && a.onKey != nil {
+			a.call(a.onKey, 0, lua.LString(name))
+			a.rerender()
+		}
+	}
+}
+
+// Paint implements host.App.
+func (a *App) Paint(dst *image.RGBA) { a.tree.Paint(dst) }
+
+// Close ends the Lua state.
+func (a *App) Close() { a.L.Close() }
+
+var keyNames = map[input.KeyCode]string{
+	input.KeyEnter: "enter", input.KeyTab: "tab", input.KeyBackTab: "backtab", input.KeyBackspace: "backspace",
+	input.KeyEsc: "esc", input.KeyUp: "up", input.KeyDown: "down", input.KeyLeft: "left", input.KeyRight: "right",
+	input.KeyHome: "home", input.KeyEnd: "end", input.KeyPageUp: "pageup", input.KeyPageDown: "pagedown",
+	input.KeyInsert: "insert", input.KeyDelete: "delete", input.KeyMenu: "menu",
+}
+
+// KeyName is how on_key names a key: modifiers first ("ctrl+", "alt+",
+// "super+", and "shift+" for keys that aren't characters), then the
+// character ("a", "A", "?") or the key's name ("enter", "up", "f5").
+func KeyName(k input.Key) string {
+	var b strings.Builder
+	if k.Mods&input.Ctrl != 0 {
+		b.WriteString("ctrl+")
+	}
+	if k.Mods&input.Alt != 0 {
+		b.WriteString("alt+")
+	}
+	if k.Mods&input.Super != 0 {
+		b.WriteString("super+")
+	}
+	switch k.Code {
+	case input.KeyChar:
+		if k.Rune == ' ' {
+			b.WriteString("space")
+		} else {
+			b.WriteRune(k.Rune)
+		}
+	case input.KeyF:
+		if k.Mods&input.Shift != 0 {
+			b.WriteString("shift+")
+		}
+		fmt.Fprintf(&b, "f%d", k.F)
+	default:
+		if k.Mods&input.Shift != 0 && k.Code != input.KeyBackTab {
+			b.WriteString("shift+")
+		}
+		b.WriteString(keyNames[k.Code])
+	}
+	return b.String()
+}
+
+// Snapshot renders the UI at g without a terminal (timers don't run).
+func (a *App) Snapshot(g surface.Geometry) *image.RGBA {
+	a.geo = g
+	px := g.Px()
+	a.tree.Resize(px.X, px.Y, g.CellH)
+	a.rerender()
+	img := image.NewRGBA(image.Rectangle{Max: px})
+	a.tree.Paint(img)
+	return img
+}

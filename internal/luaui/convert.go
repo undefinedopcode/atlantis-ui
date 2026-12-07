@@ -1,0 +1,278 @@
+package luaui
+
+import (
+	"fmt"
+	"image/color"
+	"strconv"
+	"strings"
+
+	lua "github.com/yuin/gopher-lua"
+
+	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
+	"github.com/undefinedopcode/atlantis-graphics/internal/ui"
+)
+
+// types are the node types ui.<type>{...} makes.
+var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box"}
+
+// textTypes take a string as their first item: their text.
+var textTypes = map[string]bool{"label": true, "button": true, "card": true}
+
+// node converts what render returned into a ui.Node. A string is a
+// label; nil and false are left out of their parent.
+func (a *App) node(v lua.LValue, path string) (*ui.Node, error) {
+	switch v := v.(type) {
+	case lua.LString:
+		return &ui.Node{Type: "label", Text: string(v)}, nil
+	case *lua.LTable:
+		return a.tableNode(v, path)
+	}
+	return nil, fmt.Errorf("%s: a %s is not a node", path, v.Type())
+}
+
+func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
+	typ, ok := t.RawGetString("type").(lua.LString)
+	if !ok {
+		return nil, fmt.Errorf("%s: a table without a type (make nodes with ui.column{...}, ui.label{...}, …)", path)
+	}
+	n := &ui.Node{Type: string(typ)}
+	where := path + "." + n.Type
+	if s, ok := t.RawGetString("id").(lua.LString); ok {
+		n.ID = string(s)
+		where = path + "#" + n.ID
+	}
+	if s, ok := t.RawGetString("text").(lua.LString); ok {
+		n.Text = string(s)
+	}
+	if f, ok := t.RawGetString("on_click").(*lua.LFunction); ok {
+		n.OnClick = a.callback(f)
+	}
+
+	items := []lua.LValue{}
+	for i := 1; i <= t.MaxN(); i++ {
+		items = append(items, t.RawGetInt(i))
+	}
+	if c, ok := t.RawGetString("children").(*lua.LTable); ok {
+		for i := 1; i <= c.MaxN(); i++ {
+			items = append(items, c.RawGetInt(i))
+		}
+	}
+	for i, v := range items {
+		if v == lua.LNil || v == lua.LFalse {
+			continue
+		}
+		if s, ok := v.(lua.LString); ok && i == 0 && textTypes[n.Type] && n.Text == "" {
+			n.Text = string(s)
+			continue
+		}
+		c, err := a.node(v, where)
+		if err != nil {
+			return nil, err
+		}
+		n.Children = append(n.Children, c)
+	}
+
+	var err error
+	t.ForEach(func(k, v lua.LValue) {
+		if err != nil {
+			return
+		}
+		if key, ok := k.(lua.LString); ok {
+			if e := a.prop(&n.Props, string(key), v); e != nil {
+				err = fmt.Errorf("%s: %s: %w", where, key, e)
+			}
+		}
+	})
+	return n, err
+}
+
+func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
+	num := func() float32 { f, _ := v.(lua.LNumber); return float32(f) }
+	fp := func() *float32 { f := num(); return &f }
+	switch k {
+	case "type", "id", "text", "on_click", "children":
+	case "width":
+		p.Width, err = dimension(v)
+	case "height":
+		p.Height, err = dimension(v)
+	case "min_width":
+		p.MinWidth, err = dimension(v)
+	case "min_height":
+		p.MinHeight, err = dimension(v)
+	case "max_width":
+		p.MaxWidth, err = dimension(v)
+	case "max_height":
+		p.MaxHeight, err = dimension(v)
+	case "basis":
+		p.Basis, err = dimension(v)
+	case "grow":
+		p.Grow = fp()
+	case "shrink":
+		p.Shrink = fp()
+	case "padding":
+		p.Padding, err = edges(v)
+	case "margin":
+		p.Margin, err = edges(v)
+	case "gap":
+		g := [2]float32{num(), num()}
+		if t, ok := v.(*lua.LTable); ok {
+			g = [2]float32{float32(lua.LVAsNumber(t.RawGetInt(1))), float32(lua.LVAsNumber(t.RawGetInt(2)))}
+		}
+		p.Gap = &g
+	case "align":
+		p.Align = lua.LVAsString(v)
+	case "align_self":
+		p.AlignSelf = lua.LVAsString(v)
+	case "justify":
+		p.Justify = lua.LVAsString(v)
+	case "columns":
+		p.Columns, err = tracks(v)
+	case "rows":
+		p.Rows, err = tracks(v)
+	case "column":
+		p.Column = int(num())
+	case "row":
+		p.Row = int(num())
+	case "column_span":
+		p.ColumnSpan = int(num())
+	case "row_span":
+		p.RowSpan = int(num())
+	case "bg":
+		p.BG, err = a.color(v)
+	case "border":
+		p.Border, err = a.color(v)
+	case "color":
+		p.Color, err = a.color(v)
+	case "border_width":
+		p.BorderWidth = fp()
+	case "radius":
+		p.Radius = fp()
+	case "size":
+		p.Size = num()
+	case "style":
+		p.Style = lua.LVAsString(v)
+	case "nowrap":
+		p.NoWrap = lua.LVAsBool(v)
+	case "primary":
+		p.Primary = lua.LVAsBool(v)
+	default:
+		return fmt.Errorf("unknown field")
+	}
+	return err
+}
+
+// dimension: a number of pixels, "N%" or "auto".
+func dimension(v lua.LValue) (layout.Dimension, error) {
+	switch v := v.(type) {
+	case lua.LNumber:
+		return layout.Length(float32(v)), nil
+	case lua.LString:
+		s := string(v)
+		if s == "auto" {
+			return layout.Auto, nil
+		}
+		if p, ok := strings.CutSuffix(s, "%"); ok {
+			if f, err := strconv.ParseFloat(p, 32); err == nil {
+				return layout.Percent(float32(f) / 100), nil
+			}
+		}
+	}
+	return layout.Auto, fmt.Errorf("%s isn't a size (pixels, \"N%%\" or \"auto\")", v)
+}
+
+// edges: n, {vertical, horizontal} or {top, right, bottom, left}.
+func edges(v lua.LValue) (*layout.Edges, error) {
+	switch v := v.(type) {
+	case lua.LNumber:
+		f := float32(v)
+		return &layout.Edges{Left: f, Right: f, Top: f, Bottom: f}, nil
+	case *lua.LTable:
+		n := func(i int) float32 { return float32(lua.LVAsNumber(v.RawGetInt(i))) }
+		switch v.MaxN() {
+		case 2:
+			return &layout.Edges{Top: n(1), Bottom: n(1), Left: n(2), Right: n(2)}, nil
+		case 4:
+			return &layout.Edges{Top: n(1), Right: n(2), Bottom: n(3), Left: n(4)}, nil
+		}
+	}
+	return nil, fmt.Errorf("want n, {vertical, horizontal} or {top, right, bottom, left}")
+}
+
+// tracks: a count of equal columns, or a list of tracks (pixels, "Nfr",
+// "N%", "auto", "min-content", "max-content").
+func tracks(v lua.LValue) ([]layout.Track, error) {
+	if n, ok := v.(lua.LNumber); ok {
+		ts := make([]layout.Track, int(n))
+		for i := range ts {
+			ts[i] = layout.Track{Kind: layout.TrackFr, Value: 1}
+		}
+		return ts, nil
+	}
+	t, ok := v.(*lua.LTable)
+	if !ok {
+		return nil, fmt.Errorf("want a number or a list of tracks")
+	}
+	var ts []layout.Track
+	for i := 1; i <= t.MaxN(); i++ {
+		tr, err := track(t.RawGetInt(i))
+		if err != nil {
+			return nil, err
+		}
+		ts = append(ts, tr)
+	}
+	return ts, nil
+}
+
+func track(v lua.LValue) (layout.Track, error) {
+	if n, ok := v.(lua.LNumber); ok {
+		return layout.Track{Kind: layout.TrackLength, Value: float32(n)}, nil
+	}
+	s := lua.LVAsString(v)
+	switch s {
+	case "auto":
+		return layout.Track{Kind: layout.TrackAuto}, nil
+	case "min-content":
+		return layout.Track{Kind: layout.TrackMinContent}, nil
+	case "max-content":
+		return layout.Track{Kind: layout.TrackMaxContent}, nil
+	}
+	for suffix, kind := range map[string]layout.TrackKind{"fr": layout.TrackFr, "%": layout.TrackPercent} {
+		if p, ok := strings.CutSuffix(s, suffix); ok {
+			if f, err := strconv.ParseFloat(p, 32); err == nil {
+				if kind == layout.TrackPercent {
+					f /= 100
+				}
+				return layout.Track{Kind: kind, Value: float32(f)}, nil
+			}
+		}
+	}
+	return layout.Track{}, fmt.Errorf("%q isn't a track", s)
+}
+
+// color: "#rgb", "#rrggbb", "#rrggbbaa", or a theme colour's name.
+func (a *App) color(v lua.LValue) (*color.RGBA, error) {
+	s := lua.LVAsString(v)
+	th := a.tree.Theme
+	named := map[string]color.RGBA{"bg": th.BG, "panel": th.Panel, "line": th.Line, "fg": th.FG, "dim": th.Dim,
+		"accent": th.Accent, "warning": th.Warning, "button": th.Button}
+	if c, ok := named[s]; ok {
+		return &c, nil
+	}
+	c, err := parseHex(s)
+	return &c, err
+}
+
+func parseHex(s string) (color.RGBA, error) {
+	h, ok := strings.CutPrefix(s, "#")
+	if ok && len(h) == 3 {
+		h = string([]byte{h[0], h[0], h[1], h[1], h[2], h[2]})
+	}
+	if ok && len(h) == 6 {
+		h += "ff"
+	}
+	v, err := strconv.ParseUint(h, 16, 32)
+	if !ok || len(h) != 8 || err != nil {
+		return color.RGBA{}, fmt.Errorf("%q isn't a colour (#rgb, #rrggbb, #rrggbbaa or a theme colour)", s)
+	}
+	return color.RGBA{uint8(v >> 24), uint8(v >> 16), uint8(v >> 8), uint8(v)}, nil
+}

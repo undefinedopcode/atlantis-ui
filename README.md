@@ -1,0 +1,32 @@
+# atlantis-graphics
+
+Pixel UIs in terminal panes, scripted in Lua and drawn with the Kitty
+graphics protocol. Made for [atlantis](https://github.com/undefinedopcode/atlantis)
+and Rex panes; works in any terminal with Kitty graphics.
+
+```lua
+local ui = require("ui")
+local n = 0
+ui.run{render = function()
+  return ui.column{padding = 32, gap = 16,
+    ui.label{"Clicked " .. n .. " times"},
+    ui.button{"Add one", primary = true, on_click = function() n = n + 1 end},
+  }
+end}
+```
+
+```sh
+go build -o bin/atlui ./cmd/atlui     # needs ../atlantis checked out (its Lua)
+bin/atlui examples/dashboard.lua
+bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
+```
+
+`render` is called again after every handler, timer (`ui.every`,
+`ui.after`) and unhandled key (`on_key`); only what changed is repainted
+and sent. Nodes are `column`, `row`, `grid`, `card`, `label`, `button`,
+`spacer` and `box`, with puddle's layout fields in pixels. Scripts get
+Lua 5.1 without `io` and with `os` cut to time and date; `--unsafe` opens
+both. `print` goes to `--log FILE`. Tab moves focus, Enter clicks,
+ctrl+c quits.
+
+See [DESIGN.md](DESIGN.md).

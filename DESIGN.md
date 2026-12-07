@@ -4,7 +4,7 @@ A scriptable UI engine that draws pixel UIs inside atlantis / Rex panes
 with the Kitty graphics protocol. A UI is a Lua script; the engine is a Go
 program that runs in a pane like any other.
 
-Status: the engine core and text are built; Lua isn't yet:
+Status: a first working engine: `atlui app.lua` runs Lua UIs in a pane.
 
 | package | what | from |
 |---|---|---|
@@ -15,8 +15,10 @@ Status: the engine core and text are built; Lua isn't yet:
 | `internal/layout` | flexbox and grid (a Taffy port) | zeropoint `internal/layout` at 674f154 |
 | `internal/paint` | fills, antialiased rounded boxes with borders | new |
 | `internal/text` | OpenType glyphs, subpixel cache, kerning, wrapping | new (x/image) |
+| `internal/ui` | retained tree: layout, text measuring, paint, hover/press/focus, dirty rects | puddle's node types |
+| `internal/luaui` | the `ui` Lua module, render loop, timers, guards | atlantis's gopher-lua |
 
-`cmd/demo` puts them together (`-png FILE` renders a frame without a
+`cmd/atlui` runs scripts (`examples/`); `cmd/demo` is the core without Lua (`-png FILE` renders a frame without a
 terminal); `cmd/spike` is the first measurement.
 
 ## Goals
