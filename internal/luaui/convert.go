@@ -3,6 +3,7 @@ package luaui
 import (
 	"fmt"
 	"image/color"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,7 +14,7 @@ import (
 )
 
 // types are the node types ui.<type>{...} makes.
-var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table"}
+var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image"}
 
 // textTypes take a string as their first item: their text.
 var textTypes = map[string]bool{"label": true, "button": true, "card": true}
@@ -185,6 +186,18 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "value":
 		s := lua.LVAsString(v)
 		p.Value = &s
+	case "src":
+		s := lua.LVAsString(v)
+		if s != "" && !filepath.IsAbs(s) {
+			s = filepath.Join(a.dir, s) // beside the script
+		}
+		p.Src = s
+	case "fit":
+		switch p.Fit = lua.LVAsString(v); p.Fit {
+		case "contain", "cover", "fill":
+		default:
+			err = fmt.Errorf("%q: want contain, cover or fill", p.Fit)
+		}
 	case "placeholder":
 		p.Placeholder = lua.LVAsString(v)
 	case "selected":

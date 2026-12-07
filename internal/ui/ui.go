@@ -81,6 +81,9 @@ type Props struct {
 	// it's empty.
 	Value       *string
 	Placeholder string
+	// Src is an image's file; Fit how it fills its box ("contain",
+	// "cover" or "fill").
+	Src, Fit string
 	// Selected is a list's or table's selected item, counting from 0
 	// (nil: the list keeps its own; -1: none).
 	Selected *int
@@ -130,6 +133,7 @@ type box struct {
 	items       []*box     // a list's items
 	owner       *box       // an item's list
 	item        int        // an item's place in its list
+	picture     *picture   // an image's
 }
 
 // inputState is an input's text and cursor, kept by key.
@@ -169,13 +173,15 @@ type Tree struct {
 	scrolls             map[string]*scrollState
 	inputs              map[string]*inputState
 	lists               map[string]*listState
+	pictures            map[string]*picture
 	pointer             image.Point
 }
 
 // New makes an empty tree with the default theme and the Go fonts.
 func New() *Tree {
 	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), byKey: map[string]*box{},
-		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}, lists: map[string]*listState{}}
+		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}, lists: map[string]*listState{},
+		pictures: map[string]*picture{}}
 }
 
 // Resize sets the surface's size in pixels and the terminal's cell
@@ -330,6 +336,9 @@ func (t *Tree) signature(b *box) uint64 {
 	if b.owner != nil {
 		fmt.Fprint(h, b.selected(), t.focus == b.owner.key)
 	}
+	if b.picture != nil {
+		fmt.Fprint(h, p.Src, p.Fit, b.picture.mod)
+	}
 	if in := b.input; in != nil {
 		fmt.Fprint(h, string(in.text), in.cursor, in.anchor, in.scrollX, p.Placeholder)
 	}
@@ -417,6 +426,9 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		}
 	case "list":
 		t.listBox(b, n, &s)
+	case "image":
+		b.picture = t.picture(n.Props.Src)
+		ln.Measure = measureImage(b.picture)
 	case "table":
 		s.Direction = layout.Column
 		s.Grow = 1
@@ -737,6 +749,8 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		} else {
 			b.face.DrawBox(dst, in.X0, in.Y0, in.X1, b.rect.Y1, n.Text, fg)
 		}
+	case "image":
+		t.paintImage(dst, b)
 	case "input":
 		st := b.input
 		focused := b.key == t.focus

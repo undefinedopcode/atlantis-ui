@@ -49,6 +49,7 @@ type Options struct {
 
 // App is a loaded script, ready for host.Run.
 type App struct {
+	dir    string // the script's
 	L      *lua.LState
 	tree   *ui.Tree
 	opts   Options
@@ -96,6 +97,7 @@ func Load(path string, o Options) (*App, error) {
 	}
 	a.guard()
 	dir := filepath.Dir(path)
+	a.dir = dir
 	pkg := L.GetGlobal("package").(*lua.LTable)
 	pkg.RawSetString("path", lua.LString(filepath.Join(dir, "?.lua")+";"+filepath.Join(dir, "?", "init.lua")))
 	L.PreloadModule("ui", a.module)
