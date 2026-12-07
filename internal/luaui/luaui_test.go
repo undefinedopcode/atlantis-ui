@@ -215,3 +215,30 @@ end)`, Options{})
 		t.Fatalf("follow: the newest item %v isn't in view %v", r12, l)
 	}
 }
+
+func TestTableFromLua(t *testing.T) {
+	a := load(t, `
+local ui = require("ui")
+local picked, opened = 2, nil
+ui.run(function()
+  return ui.column{
+    ui.label{"picked " .. picked .. " opened " .. tostring(opened), id = "state"},
+    ui.table{id = "files", header = {"Name", "Size", "Dir"}, columns = {"1fr", 80, 50},
+      rows = {{"a", 1, false}, {"b", 2.5, true}, {"c"}},
+      selected = picked,
+      on_select = function(i) picked = i end,
+      on_activate = function(i) opened = i end},
+  }
+end)`, Options{})
+	if a.tree.Selected("files") != 1 {
+		t.Fatalf("selected %d", a.tree.Selected("files"))
+	}
+	a.tree.Key(input.Key{Code: input.KeyTab})
+	for _, k := range []input.Key{{Code: input.KeyDown}, {Code: input.KeyEnter}} {
+		_, c, _ := a.tree.Key(k)
+		c()
+	}
+	if got := a.tree.Find("state").Text; got != "picked 3 opened 3" {
+		t.Fatalf("%q", got)
+	}
+}

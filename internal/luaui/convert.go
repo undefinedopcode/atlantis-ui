@@ -13,7 +13,7 @@ import (
 )
 
 // types are the node types ui.<type>{...} makes.
-var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input"}
+var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table"}
 
 // textTypes take a string as their first item: their text.
 var textTypes = map[string]bool{"label": true, "button": true, "card": true}
@@ -53,6 +53,20 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 	if f, ok := t.RawGetString("on_submit").(*lua.LFunction); ok {
 		n.OnSubmit = a.textCallback(f)
 	}
+	if f, ok := t.RawGetString("on_select").(*lua.LFunction); ok {
+		n.OnSelect = a.indexCallback(f)
+	}
+	if f, ok := t.RawGetString("on_activate").(*lua.LFunction); ok {
+		n.OnActivate = a.indexCallback(f)
+	}
+	if n.Type == "table" {
+		n.Header = cells(t.RawGetString("header"))
+		if rows, ok := t.RawGetString("rows").(*lua.LTable); ok {
+			for i := 1; i <= rows.MaxN(); i++ {
+				n.Rows = append(n.Rows, cells(rows.RawGetInt(i)))
+			}
+		}
+	}
 
 	items := []lua.LValue{}
 	for i := 1; i <= t.MaxN(); i++ {
@@ -84,6 +98,9 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			return
 		}
 		if key, ok := k.(lua.LString); ok {
+			if n.Type == "table" && (key == "rows" || key == "header") {
+				return
+			}
 			if e := a.prop(&n.Props, string(key), v); e != nil {
 				err = fmt.Errorf("%s: %s: %w", where, key, e)
 			}
@@ -96,7 +113,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	num := func() float32 { f, _ := v.(lua.LNumber); return float32(f) }
 	fp := func() *float32 { f := num(); return &f }
 	switch k {
-	case "type", "id", "text", "on_click", "on_change", "on_submit", "children":
+	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "children":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -170,10 +187,34 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		p.Value = &s
 	case "placeholder":
 		p.Placeholder = lua.LVAsString(v)
+	case "selected":
+		i := -1 // Lua counts from 1; nil or 0 is none
+		if n, ok := v.(lua.LNumber); ok && n >= 1 {
+			i = int(n) - 1
+		}
+		p.Selected = &i
 	default:
 		return fmt.Errorf("unknown field")
 	}
 	return err
+}
+
+// cells: a table row's values, as text.
+func cells(v lua.LValue) []string {
+	t, ok := v.(*lua.LTable)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for i := 1; i <= t.MaxN(); i++ {
+		c := t.RawGetInt(i)
+		if c == lua.LNil {
+			out = append(out, "")
+		} else {
+			out = append(out, c.String())
+		}
+	}
+	return out
 }
 
 // dimension: a number of pixels, "N%" or "auto".

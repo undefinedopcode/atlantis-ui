@@ -303,6 +303,15 @@ func (a *App) deliver(f func()) {
 	}
 }
 
+// indexCallback wraps a Lua handler that takes an item's place,
+// counting from 1.
+func (a *App) indexCallback(f *lua.LFunction) func(int) {
+	return func(i int) {
+		a.call(f, 0, lua.LNumber(i+1))
+		a.rerender()
+	}
+}
+
 // textCallback wraps a Lua handler that takes a string.
 func (a *App) textCallback(f *lua.LFunction) func(string) {
 	return func(s string) {

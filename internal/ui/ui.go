@@ -39,6 +39,12 @@ type Node struct {
 	// OnChange and OnSubmit are an input's: its text after each edit, and
 	// when Enter is pressed.
 	OnChange, OnSubmit func(string)
+	// OnSelect and OnActivate are a list's or table's: an item became
+	// the selection; an item was double-clicked, or Enter pressed on it.
+	OnSelect, OnActivate func(int)
+	// Header and Rows are a table's cells.
+	Header []string
+	Rows   [][]string
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -75,6 +81,9 @@ type Props struct {
 	// it's empty.
 	Value       *string
 	Placeholder string
+	// Selected is a list's or table's selected item, counting from 0
+	// (nil: the list keeps its own; -1: none).
+	Selected *int
 }
 
 // Theme is the UI's colours, and its font size relative to the
@@ -117,6 +126,10 @@ type box struct {
 	scroll      *scrollState // a scroll container's
 	input       *inputState  // an input's
 	focusable   bool
+	list        *listState // a list's
+	items       []*box     // a list's items
+	owner       *box       // an item's list
+	item        int        // an item's place in its list
 }
 
 // inputState is an input's text and cursor, kept by key.
@@ -155,13 +168,14 @@ type Tree struct {
 	drag                *drag
 	scrolls             map[string]*scrollState
 	inputs              map[string]*inputState
+	lists               map[string]*listState
 	pointer             image.Point
 }
 
 // New makes an empty tree with the default theme and the Go fonts.
 func New() *Tree {
 	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), byKey: map[string]*box{},
-		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}}
+		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}, lists: map[string]*listState{}}
 }
 
 // Resize sets the surface's size in pixels and the terminal's cell
@@ -313,6 +327,9 @@ func (t *Tree) signature(b *box) uint64 {
 	if b.scroll != nil {
 		fmt.Fprint(h, *b.scroll, t.drag != nil && t.drag.key == b.key)
 	}
+	if b.owner != nil {
+		fmt.Fprint(h, b.selected(), t.focus == b.owner.key)
+	}
 	if in := b.input; in != nil {
 		fmt.Fprint(h, string(in.text), in.cursor, in.anchor, in.scrollX, p.Placeholder)
 	}
@@ -398,13 +415,14 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		if parent != nil && parent.ln.Style.Display == layout.Flex && parent.ln.Style.Direction == layout.Row {
 			s.Grow = 1
 		}
+	case "list":
+		t.listBox(b, n, &s)
+	case "table":
+		s.Direction = layout.Column
+		s.Grow = 1
+		children = tableNodes(n)
 	case "scroll":
-		st := t.scrolls[key]
-		if st == nil {
-			st = &scrollState{}
-			t.scrolls[key] = st
-		}
-		b.scroll = st
+		b.scroll = t.scrollFor(key)
 		s.Direction = layout.Column
 		switch n.Props.Direction {
 		case "horizontal":
@@ -423,8 +441,12 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	}
 	applyProps(&s, n.Props)
 	ln.Style = s
+	first := len(t.boxes)
 	for i, c := range children {
 		ln.Children = append(ln.Children, t.build(c, b, path+"/"+strconv.Itoa(i)))
+	}
+	if b.list != nil {
+		t.markItems(b, first)
 	}
 	return ln
 }
@@ -669,6 +691,9 @@ func or[T any](p *T, def T) T {
 }
 
 func (t *Tree) paintBox(dst *image.RGBA, b *box) {
+	if b.owner != nil {
+		t.paintItem(dst, b)
+	}
 	n, p, th := b.n, b.n.Props, t.Theme
 	pad := b.ln.Style.Padding
 	in := paint.Rect{X0: b.rect.X0 + pad.Left, Y0: b.rect.Y0 + pad.Top, X1: b.rect.X1 - pad.Right, Y1: b.rect.Y1 - pad.Bottom}
@@ -967,6 +992,10 @@ func (t *Tree) restate(ks ...string) []image.Rectangle {
 	var rs []image.Rectangle
 	for _, k := range ks {
 		if b := t.byKey[k]; b != nil {
+			if b.list != nil && b.list.sel >= 0 && b.list.sel < len(b.items) {
+				// Its selection's colour follows its focus.
+				rs = append(rs, t.restate(b.items[b.list.sel].key)...)
+			}
 			b.sig = t.signature(b)
 			if r := b.visible(); !r.Empty() {
 				rs = append(rs, r)
@@ -1131,6 +1160,10 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			if b.input != nil {
 				t.placeCursor(b, float32(p.X), false)
 			}
+			if b.list != nil {
+				d, sel := t.listPress(b, p)
+				dirty, click = append(dirty, d...), sel
+			}
 			dirty = append(dirty, t.restate(key)...)
 		}
 	case kind == input.MouseDrag:
@@ -1159,6 +1192,11 @@ func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled 
 	}
 	if b := t.byKey[t.focus]; b != nil && b.input != nil {
 		if dirty, call, ok := t.edit(b, k); ok {
+			return dirty, call, true
+		}
+	}
+	if b := t.byKey[t.focus]; b != nil && b.list != nil {
+		if dirty, call, ok := t.listKey(b, k); ok {
 			return dirty, call, true
 		}
 	}
