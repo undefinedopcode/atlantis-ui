@@ -166,11 +166,11 @@ snapshots over 64 MB.
 - When more than one client views a pane, cell size is taken from one
   owner. On other clients the image is scaled.
 - Hi-DPI: whether clients report device pixels or logical pixels.
-- atlantis answers OSC 4 (palette) queries but not OSC 10/11 (default
-  foreground and background), so under atlantis the theme takes only the
-  accent and warning from the terminal and keeps its own dark neutrals;
-  on a light terminal that's wrong. atlantis could answer 10/11 from the
-  client's colours.
+- atlantis answers OSC 10/11 from the colours the viewing client sent
+  (PuddleJumper sends its pane's scheme, and again when it changes), and
+  without any with its default dark pair. With several clients viewing,
+  the last to send wins. A client that sends no theme gets a dark UI
+  even on a light terminal.
 - Mouse reports are per cell (SGR 1006). SGR-pixel reports (1016) would
   make drags and cursor placement exact, where clients send them.
 - Image memory: the tiles hold one pane's pixels as RGBA, decoded on the
