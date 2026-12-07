@@ -50,9 +50,11 @@ that has them (fontconfig).
 Scripts get Lua 5.1 without `io` and with `os` cut to time and date;
 `--unsafe` opens both. `print` goes to `--log FILE`.
 
-`require("atlantis")` reaches the server the pane belongs to, through
-the `atlantis` command (`--atlantis-cmd` or `$ATLUI_ATLANTIS` for
-another; `--no-atlantis` to leave it out): `call(method, args)` for any
+`require("atlantis")` reaches the server the pane belongs to
+(`$REX_SERVER`), through its command line: `rex` or `atlantis` from
+`$REX_BIN_DIR`, which Rex and atlantis set, else `atlantis` on PATH
+(`--atlantis-cmd` or `$ATLUI_ATLANTIS` for another; `--no-atlantis` to
+leave it out): `call(method, args)` for any
 API method, `run{...}` for any subcommand, `sessions()`, `blocks(s)`,
 `capture(b)`, `send(b, text)`, `send_key(b, keys...)`, `here`, and
 `on(type, fn)` for events. Each runs synchronously, or, given a

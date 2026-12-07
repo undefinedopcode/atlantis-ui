@@ -3,6 +3,7 @@ package luaui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ esac
 `
 
 func fakeAtlantis(t *testing.T) (cmd, argv string) {
+	t.Setenv("REX_SERVER", "") // its arguments as the script gives them
 	dir := t.TempDir()
 	cmd = filepath.Join(dir, "atlantis")
 	os.WriteFile(cmd, []byte(fake), 0o755)
@@ -161,24 +163,23 @@ end)`, Options{AtlantisCmd: cmd})
 }
 
 func TestPaneCLI(t *testing.T) {
-	dir := t.TempDir()
+	both := t.TempDir()
 	for _, n := range []string{"atlantis", "rex"} {
-		os.WriteFile(filepath.Join(dir, n), []byte("#!/bin/sh\n"), 0o755)
+		os.WriteFile(filepath.Join(both, n), []byte("#!/bin/sh\n"), 0o755)
 	}
-	only := t.TempDir()
-	os.WriteFile(filepath.Join(only, "rex"), []byte("#!/bin/sh\n"), 0o755)
-	for _, c := range []struct {
-		env  map[string]string
-		want string
-	}{
-		{nil, "atlantis"},
-		{map[string]string{"REX_BIN_DIR": dir}, filepath.Join(dir, "atlantis")},
-		{map[string]string{"REX_BIN_DIR": dir, "REX_SERVER": "unix:///x"}, filepath.Join(dir, "rex")},
-		{map[string]string{"REX_BIN_DIR": only}, filepath.Join(only, "rex")},
-		{map[string]string{"REX_BIN_DIR": t.TempDir()}, "atlantis"},
-	} {
-		if got := paneCLI(func(k string) string { return c.env[k] }); got != c.want {
-			t.Errorf("%v: %s, want %s", c.env, got, c.want)
+	one := t.TempDir()
+	os.WriteFile(filepath.Join(one, "atlantis"), []byte("#!/bin/sh\n"), 0o755)
+	for dir, want := range map[string]string{"": "atlantis", both: filepath.Join(both, "rex"),
+		one: filepath.Join(one, "atlantis"), t.TempDir(): "atlantis"} {
+		if got := paneCLI(func(string) string { return dir }); got != want {
+			t.Errorf("%q: %s, want %s", dir, got, want)
 		}
+	}
+	m := &atlantisMod{server: "unix:///s"}
+	if got := m.args([]string{"ls"}); !slices.Equal(got, []string{"-S", "unix:///s", "ls"}) {
+		t.Errorf("%q", got)
+	}
+	if got := m.args([]string{"ls", "-S", "other"}); !slices.Equal(got, []string{"ls", "-S", "other"}) {
+		t.Errorf("a server the script named: %q", got)
 	}
 }

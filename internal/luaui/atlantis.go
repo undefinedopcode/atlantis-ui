@@ -3,8 +3,9 @@ package luaui
 // The atlantis module: the multiplexer the UI runs in, through its
 // command line (`atlantis api call`, `atlantis events --json`, and its
 // other commands), so it reaches whatever server and sign-in the command
-// does. The command is the pane's own server's ($REX_BIN_DIR's: atlantis,
-// or Rex's rex, which takes the same arguments), unless one is given.
+// does. Unless given others, the command is the pane's server's
+// ($REX_BIN_DIR's rex or atlantis, which take the same arguments here) and
+// the server $REX_SERVER, the pane's.
 //
 //	local atl = require("atlantis")
 //	atl.call("session.list")            -- any API method: result, or nil, err
@@ -23,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -36,13 +38,14 @@ const atlantisTimeout = 15 * time.Second
 type atlantisMod struct {
 	a        *App
 	cmd      string
+	server   string // $REX_SERVER: the pane's server
 	handlers map[string][]*lua.LFunction
 	events   *exec.Cmd
 	started  bool
 }
 
 func (a *App) atlantisModule(L *lua.LState) int {
-	m := &atlantisMod{a: a, cmd: a.opts.AtlantisCmd, handlers: map[string][]*lua.LFunction{}}
+	m := &atlantisMod{a: a, cmd: a.opts.AtlantisCmd, server: os.Getenv("REX_SERVER"), handlers: map[string][]*lua.LFunction{}}
 	if m.cmd == "" {
 		m.cmd = paneCLI(os.Getenv)
 	}
@@ -128,26 +131,29 @@ func (a *App) atlantisModule(L *lua.LState) int {
 	return 1
 }
 
-// paneCLI is the command for the server the pane is in: the one in
-// $REX_BIN_DIR, which Rex and atlantis both set (rex there when
-// $REX_SERVER, which only Rex sets, says the server is Rex's), else
-// atlantis on PATH. Their commands take the same arguments here.
+// paneCLI is the command for the server the pane is in: rex or atlantis
+// from $REX_BIN_DIR, which Rex and atlantis both set (either talks to
+// either server, for what the module does), else atlantis on PATH.
 func paneCLI(getenv func(string) string) string {
-	dir := getenv("REX_BIN_DIR")
-	if dir == "" {
-		return "atlantis"
-	}
-	names := []string{"atlantis", "rex"}
-	if getenv("REX_SERVER") != "" {
-		names = []string{"rex", "atlantis"}
-	}
-	for _, n := range names {
-		p := filepath.Join(dir, n)
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
-			return p
+	if dir := getenv("REX_BIN_DIR"); dir != "" {
+		for _, n := range []string{"rex", "atlantis"} {
+			p := filepath.Join(dir, n)
+			if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+				return p
+			}
 		}
 	}
 	return "atlantis"
+}
+
+// args puts the pane's server ($REX_SERVER) first, unless the script
+// named one: with several servers, the command's own default may be
+// another.
+func (m *atlantisMod) args(args []string) []string {
+	if m.server == "" || slices.Contains(args, "-S") {
+		return args
+	}
+	return append([]string{"-S", m.server}, args...)
 }
 
 // flags turns {session = ..., client = ...} into the command's flags.
@@ -170,7 +176,7 @@ func (m *atlantisMod) flags(t *lua.LTable) []string {
 func (m *atlantisMod) exec(args []string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), atlantisTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, m.cmd, args...)
+	cmd := exec.CommandContext(ctx, m.cmd, m.args(args)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -191,7 +197,7 @@ func (m *atlantisMod) listen() {
 		return
 	}
 	m.started = true
-	cmd := exec.Command(m.cmd, "events", "--all", "--json")
+	cmd := exec.Command(m.cmd, m.args([]string{"events", "--all", "--json"})...)
 	out, err := cmd.StdoutPipe()
 	if err == nil {
 		err = cmd.Start()
