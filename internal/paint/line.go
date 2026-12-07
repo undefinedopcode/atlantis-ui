@@ -88,3 +88,60 @@ func Area(dst *image.RGBA, pts []Point, base float32, c color.RGBA) {
 		}
 	}
 }
+
+// Arc strokes a circle's arc w wide around (cx, cy) at radius r, from
+// angle a0 to a1 (radians, clockwise from 12 o'clock), with round ends
+// if round, antialiased.
+func Arc(dst *image.RGBA, cx, cy, r, w, a0, a1 float32, round bool, c color.RGBA) {
+	if a1 < a0 {
+		a0, a1 = a1, a0
+	}
+	h := w / 2
+	clip := Rect{cx - r - h - 1, cy - r - h - 1, cx + r + h + 1, cy + r + h + 1}.Bounds().Intersect(dst.Bounds())
+	end := func(a float32) (float32, float32) {
+		s, co := math.Sincos(float64(a))
+		return cx + r*float32(s), cy - r*float32(co)
+	}
+	e0x, e0y := end(a0)
+	e1x, e1y := end(a1)
+	full := a1-a0 >= 2*math.Pi-1e-4
+	for y := clip.Min.Y; y < clip.Max.Y; y++ {
+		py := float32(y) + 0.5
+		for x := clip.Min.X; x < clip.Max.X; x++ {
+			px := float32(x) + 0.5
+			dx, dy := px-cx, py-cy
+			dist := float32(math.Hypot(float64(dx), float64(dy)))
+			cov := coverage(abs(dist-r) - h)
+			if cov == 0 && !round {
+				continue
+			}
+			if !full {
+				ang := float32(math.Atan2(float64(dx), float64(-dy)))
+				for ang < a0 {
+					ang += 2 * math.Pi
+				}
+				for ang > a0+2*math.Pi {
+					ang -= 2 * math.Pi
+				}
+				if ang > a1 { // outside the arc: only its ends' caps
+					cov = 0
+				} else {
+					// soften the straight ends by distance along the arc
+					edge := min(ang-a0, a1-ang) * dist
+					if !round {
+						cov *= min(edge+0.5, 1)
+					}
+				}
+				if round {
+					d0 := float32(math.Hypot(float64(px-e0x), float64(py-e0y)))
+					d1 := float32(math.Hypot(float64(px-e1x), float64(py-e1y)))
+					cov = max(cov, coverage(min(d0, d1)-h))
+				}
+			}
+			if cov > 0 {
+				off := dst.PixOffset(x, y)
+				blend(dst.Pix[off:off+4], c, cov)
+			}
+		}
+	}
+}

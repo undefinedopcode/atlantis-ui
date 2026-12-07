@@ -54,6 +54,8 @@ type Node struct {
 	// points.
 	Items  []string
 	Values []float64
+	// Chart is a chart's or donut's data.
+	Chart *Chart
 	// TreeItems are a tree's items, Tree its callbacks.
 	TreeItems []*TreeItem
 	Tree      TreeHandlers
@@ -214,6 +216,10 @@ type Tree struct {
 	// popup's first box in boxes (0: none).
 	open      string
 	popupFrom int
+	// chartKey is the chart under the pointer and chartPoint the point
+	// (or a donut's share) under it, -1 for none.
+	chartKey   string
+	chartPoint int
 	// Refresh renders again after a change the tree made itself (a
 	// select opened): the app's render, or nil to lay out t.root again.
 	Refresh func()
@@ -406,8 +412,13 @@ func (t *Tree) signature(b *box) uint64 {
 			it := r.item
 			fmt.Fprint(h, it.ID, it.Text, it.Detail, it.Icon, or(it.Color, color.RGBA{}), it.branch(), r.depth, st.open[it.ID])
 		}
-	case "progress":
-		fmt.Fprint(h, p.Progress)
+	case "progress", "gauge":
+		fmt.Fprint(h, p.Progress, b.n.Items)
+	case "chart", "donut":
+		fmt.Fprintf(h, "%v", b.n.Chart)
+		if t.chartKey == b.key {
+			fmt.Fprint(h, t.chartPoint)
+		}
 	case "sparkline":
 		fmt.Fprint(h, b.n.Values, p.Range)
 	case "select":
@@ -519,6 +530,12 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		t.listBox(b, n, &s)
 	case "tree":
 		children = t.treeBox(b, n, &s)
+	case "chart":
+		t.chartBox(b, n, &s, size)
+	case "gauge", "donut":
+		b.face = t.face(&Node{}, size*0.85)
+		s.Size[1] = layout.Length(160)
+		s.MinSize[0] = layout.Length(60)
 	case "treerow":
 		t.treeRowBox(b, n, size)
 	case "image":
@@ -889,6 +906,12 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		t.paintLog(dst, b)
 	case "treerow":
 		t.paintTreeRow(dst, b, in)
+	case "chart":
+		t.paintChart(dst, b)
+	case "gauge":
+		t.paintGauge(dst, b, in)
+	case "donut":
+		t.paintDonut(dst, b, in)
 	case "input":
 		st := b.input
 		focused := b.key == t.focus
@@ -1325,13 +1348,16 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			return append(dirty, t.restate(d.key)...), nil
 		}
 	}
+	if kind == input.MouseMoved || kind == input.MouseDrag || kind == input.MouseDown {
+		dirty = append(dirty, t.chartHover(p)...)
+	}
 	b := t.hit(p)
 	key := ""
 	if b != nil {
 		key = b.key
 	}
 	if key != t.hover {
-		dirty = t.restate(t.hover, key)
+		dirty = append(dirty, t.restate(t.hover, key)...)
 		t.hover = key
 	}
 	if kind == input.MouseDown && t.open != "" && !t.inPopup(p) && (b == nil || b.key != t.open) {

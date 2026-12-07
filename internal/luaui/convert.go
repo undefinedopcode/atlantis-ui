@@ -3,6 +3,7 @@ package luaui
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,10 +16,10 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut"}
 
 // textTypes take a string as their first item: their text.
-var textTypes = map[string]bool{"checkbox": true, "switch": true, "label": true, "button": true, "card": true}
+var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "label": true, "button": true, "card": true}
 
 // node converts what render returned into a ui.Node. A string is a
 // label; nil and false are left out of their parent.
@@ -69,6 +70,19 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 		n.OnClick = func() {
 			a.call(f, 0, lua.LBool(!n.Props.Checked))
 			a.rerender()
+		}
+	}
+	if n.Type == "chart" || n.Type == "donut" {
+		if err := a.chartNode(n, t, where); err != nil {
+			return nil, err
+		}
+	}
+	if n.Type == "gauge" {
+		if c, ok := t.RawGetString("center").(lua.LString); ok {
+			n.Items = []string{string(c)}
+		} else {
+			v, _ := t.RawGetString("value").(lua.LNumber)
+			n.Items = []string{fmt.Sprintf("%.0f%%", float64(v)*100)}
 		}
 	}
 	if n.Type == "tree" {
@@ -166,7 +180,8 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	fp := func() *float32 { f := num(); return &f }
 	switch k {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
-		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand":
+		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
+		"series", "labels", "stacked", "unit", "kind", "center":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -535,5 +550,98 @@ func (a *App) treeNode(n *ui.Node, t *lua.LTable, where string) error {
 			a.rerender()
 		}
 	}
+	return nil
+}
+
+// seriesColors are what a chart's series without a colour get, in turn.
+var seriesColors = []string{"accent", "green", "yellow", "magenta", "cyan", "red", "bright_blue", "bright_green"}
+
+// chartNode reads a chart's or donut's data: series = {{name, values,
+// color}, ...}, or values (one series; a donut's: one share each, named
+// by labels), labels, kind, stacked, unit.
+func (a *App) chartNode(n *ui.Node, t *lua.LTable, where string) error {
+	c := &ui.Chart{Kind: "line", Labels: cells(t.RawGetString("labels"))}
+	if k, ok := t.RawGetString("kind").(lua.LString); ok {
+		switch k {
+		case "line", "area", "bar":
+			c.Kind = string(k)
+		default:
+			return fmt.Errorf("%s: kind is line, area or bar, not %q", where, k)
+		}
+	}
+	c.Stacked = lua.LVAsBool(t.RawGetString("stacked"))
+	c.Unit = lua.LVAsString(t.RawGetString("unit"))
+	if t.RawGetString("unit") == lua.LNil {
+		c.Unit = ""
+	}
+	numbers := func(v lua.LValue) []float64 {
+		tb, ok := v.(*lua.LTable)
+		if !ok {
+			return nil
+		}
+		out := make([]float64, tb.MaxN())
+		for i := range out {
+			if f, ok := tb.RawGetInt(i + 1).(lua.LNumber); ok {
+				out[i] = float64(f)
+			} else {
+				out[i] = math.NaN() // a gap
+			}
+		}
+		return out
+	}
+	colour := func(v lua.LValue, i int) (color.RGBA, error) {
+		if v == lua.LNil {
+			v = lua.LString(seriesColors[i%len(seriesColors)])
+		}
+		col, err := a.color(v)
+		if err != nil {
+			return color.RGBA{}, fmt.Errorf("%s: %w", where, err)
+		}
+		return *col, nil
+	}
+	colors, _ := t.RawGetString("colors").(*lua.LTable)
+	if ss, ok := t.RawGetString("series").(*lua.LTable); ok {
+		for i := 1; i <= ss.MaxN(); i++ {
+			st, ok := ss.RawGetInt(i).(*lua.LTable)
+			if !ok {
+				return fmt.Errorf("%s: series are tables: {name = ..., values = {...}}", where)
+			}
+			col, err := colour(st.RawGetString("color"), i-1)
+			if err != nil {
+				return err
+			}
+			name := lua.LVAsString(st.RawGetString("name"))
+			if st.RawGetString("name") == lua.LNil {
+				name = ""
+			}
+			c.Series = append(c.Series, ui.Series{Name: name, Values: numbers(st.RawGetString("values")), Color: col})
+		}
+	} else if vs := numbers(t.RawGetString("values")); vs != nil {
+		if n.Type == "donut" { // one share each
+			for i, v := range vs {
+				var cv lua.LValue = lua.LNil
+				if colors != nil {
+					cv = colors.RawGetInt(i + 1)
+				}
+				col, err := colour(cv, i)
+				if err != nil {
+					return err
+				}
+				name := ""
+				if i < len(c.Labels) {
+					name = c.Labels[i]
+				}
+				c.Series = append(c.Series, ui.Series{Name: name, Values: []float64{v}, Color: col})
+			}
+			c.Labels = nil
+		} else {
+			col, err := colour(t.RawGetString("color"), 0)
+			if err != nil {
+				return err
+			}
+			c.Series = []ui.Series{{Values: vs, Color: col}}
+		}
+	}
+	n.Chart = c
 	return nil
 }

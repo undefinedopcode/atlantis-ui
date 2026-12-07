@@ -57,6 +57,15 @@ are puddle's, in pixels. Nodes:
 - `progress`: `value` from 0 to 1, `color`
 - `sparkline`: `values`, `min`, `max` (else the values'), `color`;
   40 pixels high unless `height` says
+- `chart`: `kind` (`line`, `area`, `bar`), `series = {{name = ...,
+  values = {...}, color = ...}, ...}` (or `values` for one; a missing
+  value is a gap), `labels` along the bottom, `stacked`, `unit`, `min`,
+  `max`; axes with round numbers, a legend, and the values under the
+  pointer. 200 pixels high unless `height` says
+- `gauge`: `value` (0 to 1) on an arc, `center` text (else the
+  percentage), the node's text under it
+- `donut`: `values` with `labels` (or `series`), the node's text in the
+  middle, a legend beside it if there's room
 - `log`: lines in a monospace font, `source` a `log.new()` (or a list of
   strings), only those in view drawn: `filter` and `highlight` (any
   case), `marks = {{"ERROR", "red"}, ...}` (a line's colour, from the
@@ -99,7 +108,7 @@ first: `name`, `path`, `dir`, `link`, `size`, `modified`) and
 file browser.
 
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
-smaller widgets.
+smaller widgets, `examples/charts.lua` the charts.
 
 `require("atlantis")` reaches the server the pane belongs to
 (`$REX_SERVER`), through its command line: `rex` or `atlantis` from
