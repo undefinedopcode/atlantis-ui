@@ -119,3 +119,43 @@ ui.run(function() return ui.label{tostring(ok), id = "ok"} end)`, Options{NoAtla
 		t.Fatal("the atlantis module is there with NoAtlantis")
 	}
 }
+
+func TestAtlantisAsync(t *testing.T) {
+	cmd, _ := fakeAtlantis(t)
+	a := load(t, `
+local ui = require("ui")
+local atl = require("atlantis")
+local got, sent = "waiting", nil
+local r = atl.sessions(function(list, err) got = list[1].label end)
+atl.call("boom", function(v, err) sent = err end)
+assert(r == nil, "an async call returned something")
+ui.run(function()
+  return ui.column{ui.label{got, id = "got"}, ui.label{tostring(sent), id = "err"}}
+end)`, Options{AtlantisCmd: cmd})
+	if got := a.tree.Find("got").Text; got != "waiting" {
+		t.Fatalf("answered before the loop ran: %q", got)
+	}
+	ch := make(chan func(), 8)
+	// Before the loop runs, results wait; then they go to it.
+	time.Sleep(300 * time.Millisecond)
+	a.mu.Lock()
+	a.post = func(f func()) { ch <- f }
+	pending := a.pending
+	a.pending = nil
+	a.mu.Unlock()
+	for _, f := range pending {
+		f()
+	}
+	deadline := time.After(5 * time.Second)
+	for a.tree.Find("got").Text == "waiting" || a.tree.Find("err").Text == "nil" {
+		select {
+		case f := <-ch:
+			f()
+		case <-deadline:
+			t.Fatalf("no answer: %q %q", a.tree.Find("got").Text, a.tree.Find("err").Text)
+		}
+	}
+	if a.tree.Find("got").Text != "work" || a.tree.Find("err").Text != "atlantis api call: no such method" {
+		t.Fatalf("%q %q", a.tree.Find("got").Text, a.tree.Find("err").Text)
+	}
+}

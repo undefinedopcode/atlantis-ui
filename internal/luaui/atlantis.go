@@ -10,6 +10,7 @@ package luaui
 //	atl.run{"split", "--label", "logs", "--", "tail", "-f", "log"}
 //	atl.sessions(); atl.blocks(session); atl.capture(block); atl.send(block, text)
 //	atl.on("*", function(payload, type) ... end)   -- events, then a render
+//	atl.sessions(function(list, err) ... end)  -- any of them, in the background
 
 import (
 	"bufio"
@@ -48,6 +49,7 @@ func (a *App) atlantisModule(L *lua.LState) int {
 	set := func(name string, f lua.LGFunction) { t.RawSetString(name, L.NewFunction(f)) }
 
 	set("call", func(L *lua.LState) int {
+		cb := m.callback(L)
 		method := L.CheckString(1)
 		args := []string{"api", "call", method}
 		if v := L.Get(2); v != lua.LNil {
@@ -58,67 +60,55 @@ func (a *App) atlantisModule(L *lua.LState) int {
 			args = append(args, string(js))
 		}
 		args = append(args, m.flags(L.OptTable(3, nil))...)
-		out, err := m.exec(args)
-		return pushJSON(L, out, err)
+		return m.do(L, cb, args, jsonResult)
 	})
 	set("run", func(L *lua.LState) int {
+		cb := m.callback(L)
 		var args []string
 		lt := L.CheckTable(1)
 		for i := 1; i <= lt.MaxN(); i++ {
 			args = append(args, lua.LVAsString(lt.RawGetInt(i)))
 		}
-		out, err := m.exec(args)
-		if err != nil {
-			L.Push(lua.LNil)
-			L.Push(lua.LString(err.Error()))
-			return 2
-		}
-		L.Push(lua.LString(out))
-		return 1
+		return m.do(L, cb, args, textResult)
 	})
 	set("sessions", func(L *lua.LState) int {
-		out, err := m.exec([]string{"api", "call", "session.list"})
-		if err == nil {
+		cb := m.callback(L)
+		return m.do(L, cb, []string{"api", "call", "session.list"}, func(L *lua.LState, out []byte, err error) []lua.LValue {
 			var r struct {
 				Sessions json.RawMessage `json:"sessions"`
 			}
-			if err = json.Unmarshal(out, &r); err == nil {
-				return pushJSON(L, r.Sessions, nil)
+			if err == nil {
+				err = json.Unmarshal(out, &r)
 			}
-		}
-		return pushJSON(L, nil, err)
+			return jsonResult(L, r.Sessions, err)
+		})
 	})
 	set("blocks", func(L *lua.LState) int {
+		cb := m.callback(L)
 		args := []string{"api", "call", "session.list_blocks"}
 		if s := L.OptString(1, ""); s != "" {
 			args = append(args, "-s", s)
 		}
-		out, err := m.exec(args)
-		return pushJSON(L, out, err)
+		return m.do(L, cb, args, jsonResult)
 	})
 	set("capture", func(L *lua.LState) int {
+		cb := m.callback(L)
 		args := []string{"capture", "-b", L.CheckString(1), "--trim"}
 		args = append(args, m.flags(L.OptTable(2, nil))...)
-		out, err := m.exec(args)
-		if err != nil {
-			L.Push(lua.LNil)
-			L.Push(lua.LString(err.Error()))
-			return 2
-		}
-		L.Push(lua.LString(out))
-		return 1
+		return m.do(L, cb, args, textResult)
 	})
 	set("send", func(L *lua.LState) int {
-		_, err := m.exec(append([]string{"send", "-b", L.CheckString(1), L.CheckString(2)}, m.flags(L.OptTable(3, nil))...))
-		return pushOK(L, err)
+		cb := m.callback(L)
+		args := append([]string{"send", "-b", L.CheckString(1), L.CheckString(2)}, m.flags(L.OptTable(3, nil))...)
+		return m.do(L, cb, args, okResult)
 	})
 	set("send_key", func(L *lua.LState) int {
+		cb := m.callback(L)
 		args := []string{"send-key", "-b", L.CheckString(1)}
 		for i := 2; i <= L.GetTop(); i++ {
 			args = append(args, L.CheckString(i))
 		}
-		_, err := m.exec(args)
-		return pushOK(L, err)
+		return m.do(L, cb, args, okResult)
 	})
 	set("on", func(L *lua.LState) int {
 		typ, f := L.CheckString(1), L.CheckFunction(2)
@@ -187,7 +177,6 @@ func (m *atlantisMod) listen() {
 		return
 	}
 	m.events = cmd
-	post := m.a.post
 	go func() {
 		sc := bufio.NewScanner(out)
 		sc.Buffer(make([]byte, 64<<10), 16<<20)
@@ -199,7 +188,7 @@ func (m *atlantisMod) listen() {
 			if json.Unmarshal(sc.Bytes(), &ev) != nil {
 				continue
 			}
-			post(func() { m.dispatch(ev.Type, ev.Payload) })
+			m.a.deliver(func() { m.dispatch(ev.Type, ev.Payload) })
 		}
 		cmd.Wait()
 	}()
@@ -224,30 +213,70 @@ func (m *atlantisMod) close() {
 	}
 }
 
-func pushJSON(L *lua.LState, out []byte, err error) int {
+// A result turns a command's output into what a function returns: the
+// value, or nil (false for ok) and the error.
+type result func(L *lua.LState, out []byte, err error) []lua.LValue
+
+func jsonResult(L *lua.LState, out []byte, err error) []lua.LValue {
 	if err == nil {
 		var v any
 		if len(bytes.TrimSpace(out)) > 0 {
 			err = json.Unmarshal(out, &v)
 		}
 		if err == nil {
-			L.Push(toLua(L, v))
-			return 1
+			return []lua.LValue{toLua(L, v)}
 		}
 	}
-	L.Push(lua.LNil)
-	L.Push(lua.LString(err.Error()))
-	return 2
+	return []lua.LValue{lua.LNil, lua.LString(err.Error())}
 }
 
-func pushOK(L *lua.LState, err error) int {
+func textResult(L *lua.LState, out []byte, err error) []lua.LValue {
 	if err != nil {
-		L.Push(lua.LFalse)
-		L.Push(lua.LString(err.Error()))
-		return 2
+		return []lua.LValue{lua.LNil, lua.LString(err.Error())}
 	}
-	L.Push(lua.LTrue)
-	return 1
+	return []lua.LValue{lua.LString(out)}
+}
+
+func okResult(L *lua.LState, out []byte, err error) []lua.LValue {
+	if err != nil {
+		return []lua.LValue{lua.LFalse, lua.LString(err.Error())}
+	}
+	return []lua.LValue{lua.LTrue}
+}
+
+// callback takes a function given as the last argument, which makes the
+// call asynchronous.
+func (m *atlantisMod) callback(L *lua.LState) *lua.LFunction {
+	top := L.GetTop()
+	if f, ok := L.Get(top).(*lua.LFunction); ok && top > 0 {
+		L.SetTop(top - 1)
+		return f
+	}
+	return nil
+}
+
+// do runs the command: without a callback, now, returning its result;
+// with one, in the background, calling it with the result on the UI loop
+// and rendering after.
+func (m *atlantisMod) do(L *lua.LState, cb *lua.LFunction, args []string, res result) int {
+	if cb == nil {
+		out, err := m.exec(args)
+		vals := res(L, out, err)
+		for _, v := range vals {
+			L.Push(v)
+		}
+		return len(vals)
+	}
+	m.a.inflight.Add(1)
+	go func() {
+		defer m.a.inflight.Done()
+		out, err := m.exec(args)
+		m.a.deliver(func() {
+			m.a.call(cb, 0, res(m.a.L, out, err)...)
+			m.a.rerender()
+		})
+	}()
+	return 0
 }
 
 // toLua converts decoded JSON: objects and arrays to tables (arrays from

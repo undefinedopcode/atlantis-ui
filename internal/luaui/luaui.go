@@ -21,6 +21,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
@@ -59,8 +60,11 @@ type App struct {
 	atl    *atlantisMod
 	// post runs a function on the UI loop, from any goroutine (the
 	// host's Post, once it runs).
-	post   func(func())
-	errMsg string // the last error, shown in place of the UI
+	post     func(func())
+	mu       sync.Mutex
+	pending  []func() // delivered before post was set
+	inflight sync.WaitGroup
+	errMsg   string // the last error, shown in place of the UI
 }
 
 // Load runs the script at path. It must call ui.run.
@@ -285,6 +289,20 @@ func (a *App) callback(f *lua.LFunction, args ...lua.LValue) func() {
 	}
 }
 
+// deliver runs f on the UI loop, from any goroutine: posted to the host,
+// or, before it runs, kept until it does.
+func (a *App) deliver(f func()) {
+	a.mu.Lock()
+	post := a.post
+	if post == nil {
+		a.pending = append(a.pending, f)
+	}
+	a.mu.Unlock()
+	if post != nil {
+		post(f)
+	}
+}
+
 // textCallback wraps a Lua handler that takes a string.
 func (a *App) textCallback(f *lua.LFunction) func(string) {
 	return func(s string) {
@@ -354,7 +372,14 @@ func (a *App) Resize(h *host.Host, g surface.Geometry) {
 	px := g.Px()
 	a.tree.Resize(px.X, px.Y, g.CellH)
 	if first {
+		a.mu.Lock()
 		a.post = h.Post
+		pending := a.pending
+		a.pending = nil
+		a.mu.Unlock()
+		for _, f := range pending {
+			f()
+		}
 		if a.atl != nil {
 			a.atl.listen()
 		}
@@ -495,6 +520,25 @@ func (a *App) Snapshot(g surface.Geometry) *image.RGBA {
 	px := g.Px()
 	a.tree.Resize(px.X, px.Y, g.CellH)
 	a.rerender()
+	// Give background calls (and what their callbacks start) a moment.
+	for range 4 {
+		done := make(chan struct{})
+		go func() { a.inflight.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+		a.mu.Lock()
+		pending := a.pending
+		a.pending = nil
+		a.mu.Unlock()
+		if len(pending) == 0 {
+			break
+		}
+		for _, f := range pending {
+			f()
+		}
+	}
 	img := image.NewRGBA(image.Rectangle{Max: px})
 	a.tree.Paint(img)
 	return img

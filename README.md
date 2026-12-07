@@ -39,6 +39,8 @@ the `atlantis` command (`--atlantis-cmd` or `$ATLUI_ATLANTIS` for
 another; `--no-atlantis` to leave it out): `call(method, args)` for any
 API method, `run{...}` for any subcommand, `sessions()`, `blocks(s)`,
 `capture(b)`, `send(b, text)`, `send_key(b, keys...)`, `here`, and
-`on(type, fn)` for events. `examples/sessions.lua` is a session browser.
+`on(type, fn)` for events. Each runs synchronously, or, given a
+callback as its last argument, in the background:
+`atl.sessions(function(list, err) ... end)`. `examples/sessions.lua` is a session browser.
 
 See [DESIGN.md](DESIGN.md).

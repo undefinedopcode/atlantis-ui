@@ -9,25 +9,34 @@ local stale = true
 
 local function short(id) return (id or ""):match(":(%x+)") or id end
 
+-- Polling runs in the background (a callback as the last argument), so a
+-- slow server never stalls the UI; clicks reload at once.
+local loading = false
 local function reload()
-  local s, e = atl.sessions()
-  sessions, err = s or {}, e
-  if picked then
-    local r, e2 = atl.blocks(picked)
-    blocks = r and r.blocks or {}
-    err = err or e2
-  end
-  stale = false
+  if loading then return end
+  loading = true
+  atl.sessions(function(s, e)
+    sessions, err = s or {}, e
+    if not picked then loading, stale = false, false; return end
+    atl.blocks(picked, function(r, e2)
+      blocks = r and r.blocks or {}
+      err = err or e2
+      loading, stale = false, false
+    end)
+  end)
 end
 
+local capturing = false
 local function refreshPreview()
-  if block then
-    preview = atl.capture(block, {session = picked}) or ""
+  if not block or capturing then return end
+  capturing = true
+  atl.capture(block, {session = picked}, function(text)
+    capturing = false
     -- The last 60 lines are plenty.
     local lines = {}
-    for l in (preview .. "\n"):gmatch("(.-)\n") do table.insert(lines, l) end
+    for l in ((text or "") .. "\n"):gmatch("(.-)\n") do table.insert(lines, l) end
     preview = table.concat(lines, "\n", math.max(1, #lines - 59))
-  end
+  end)
 end
 
 atl.on("*", function() stale = true end)
