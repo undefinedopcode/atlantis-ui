@@ -23,13 +23,25 @@ bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 
 `render` is called again after every handler, timer (`ui.every`,
 `ui.after`) and unhandled key (`on_key`); only what changed is repainted
-and sent. Nodes are `column`, `row`, `grid`, `card`, `label`, `button`,
-`spacer`, `box`, `scroll` (wheel, PageUp/PageDown/Home/End, `follow`)
-and `input` (`value`, `placeholder`, `on_change`, `on_submit`; Shift
-or a drag selects, ctrl+c copies a selection with OSC 52 and ctrl+x
-cuts it), with
-puddle's layout fields in pixels. Tab moves focus, Enter clicks, ctrl+c
-quits.
+and sent. Tab moves focus, Enter clicks, ctrl+c quits. Layout fields
+are puddle's, in pixels. Nodes:
+
+- `column`, `row`, `grid`, `box`, `card`, `spacer`, `label`, `button`
+- `scroll`: wheel, a draggable bar, PageUp/PageDown/Home/End, `follow`
+- `input`: `value`, `placeholder`, `on_change`, `on_submit`; Shift or a
+  drag selects, ctrl+c copies a selection (OSC 52), ctrl+x cuts it
+- `list`: items to select (click, arrows, Page and Home/End keys) and
+  activate (Enter, double click): `selected`, `on_select`, `on_activate`
+- `table`: `header = {...}`, `rows = {{...}}`, `columns` tracks, and a
+  list's selection
+- `image`: `src` (PNG, JPEG, GIF, WebP, beside the script), `fit`
+  (`contain`, `cover`, `fill`)
+
+Colours follow the terminal's (its OSC 10/11 foreground and background
+and OSC 4 palette, where it answers); `ui.run{theme = {...}}` overrides
+any, `theme = {terminal = false}` or `--theme default` keeps the
+built-in dark theme. Characters the font lacks come from a system font
+that has them (fontconfig).
 
 Scripts get Lua 5.1 without `io` and with `os` cut to time and date;
 `--unsafe` opens both. `print` goes to `--log FILE`.

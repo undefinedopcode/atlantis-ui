@@ -45,20 +45,25 @@ type Options struct {
 	// command it runs ("": atlantis).
 	NoAtlantis  bool
 	AtlantisCmd string
+	// DefaultTheme keeps the built-in colours rather than the terminal's.
+	DefaultTheme bool
 }
 
 // App is a loaded script, ready for host.Run.
 type App struct {
-	dir    string // the script's
-	L      *lua.LState
-	tree   *ui.Tree
-	opts   Options
-	render *lua.LFunction
-	onKey  *lua.LFunction
-	h      *host.Host
-	geo    surface.Geometry
-	timers []func() // started when the host is
-	atl    *atlantisMod
+	palette     ui.Palette
+	scriptTheme *lua.LTable // ui.run's theme, applied over the terminal's
+	termTheme   bool
+	dir         string // the script's
+	L           *lua.LState
+	tree        *ui.Tree
+	opts        Options
+	render      *lua.LFunction
+	onKey       *lua.LFunction
+	h           *host.Host
+	geo         surface.Geometry
+	timers      []func() // started when the host is
+	atl         *atlantisMod
 	// post runs a function on the UI loop, from any goroutine (the
 	// host's Post, once it runs).
 	post     func(func())
@@ -73,7 +78,7 @@ func Load(path string, o Options) (*App, error) {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
-	a := &App{tree: ui.New(), opts: o}
+	a := &App{tree: ui.New(), opts: o, termTheme: !o.DefaultTheme}
 	L := lua.NewState(lua.Options{SkipOpenLibs: true})
 	a.L = L
 	libs := []struct {
@@ -196,6 +201,7 @@ func (a *App) module(L *lua.LState) int {
 			a.render, _ = v.RawGetString("render").(*lua.LFunction)
 			a.onKey, _ = v.RawGetString("on_key").(*lua.LFunction)
 			if th, ok := v.RawGetString("theme").(*lua.LTable); ok {
+				a.scriptTheme = th
 				if err := a.theme(th); err != nil {
 					L.RaiseError("ui.run: theme: %s", err)
 				}
@@ -230,6 +236,10 @@ func (a *App) theme(t *lua.LTable) (err error) {
 	th := &a.tree.Theme
 	t.ForEach(func(k, v lua.LValue) {
 		key := lua.LVAsString(k)
+		if key == "terminal" {
+			a.termTheme = lua.LVAsBool(v)
+			return
+		}
 		if key == "font_scale" {
 			th.FontScale = float32(lua.LVAsNumber(v))
 			return
@@ -248,6 +258,17 @@ func (a *App) theme(t *lua.LTable) (err error) {
 		*dst = c
 	})
 	return err
+}
+
+// applyPalette makes the theme the terminal's, with the script's own
+// colours over it.
+func (a *App) applyPalette() {
+	scale := a.tree.Theme.FontScale
+	a.tree.Theme = ui.ThemeFrom(ui.DefaultTheme(), a.palette)
+	a.tree.Theme.FontScale = scale
+	if a.scriptTheme != nil {
+		a.theme(a.scriptTheme)
+	}
 }
 
 // timer starts fn after ms milliseconds, again every ms if repeat. It
@@ -413,6 +434,12 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 		}
 		if click != nil {
 			click()
+		}
+	case input.OSC:
+		if a.termTheme && a.palette.Set(e.Body) {
+			a.applyPalette()
+			a.rerender()
+			h.InvalidateAll()
 		}
 	case input.Paste:
 		dirty, call := a.tree.Paste(e.Text)

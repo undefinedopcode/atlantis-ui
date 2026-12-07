@@ -14,8 +14,8 @@ Status: a first working engine: `atlui app.lua` runs Lua UIs in a pane.
 | `internal/host` | terminal setup and restore, event loop, frame pacing | new |
 | `internal/layout` | flexbox and grid (a Taffy port) | zeropoint `internal/layout` at 674f154 |
 | `internal/paint` | fills, antialiased rounded boxes with borders | new |
-| `internal/text` | OpenType glyphs, subpixel cache, kerning, wrapping | new (x/image) |
-| `internal/ui` | retained tree: layout, text measuring, paint, hover/press/focus, dirty rects | puddle's node types |
+| `internal/text` | OpenType glyphs, subpixel cache, kerning, wrapping, fontconfig fallback | new (x/image) |
+| `internal/ui` | retained tree: layout, text measuring, paint, hover/press/focus, dirty rects; scroll, input, list, table, image; themes from the palette | puddle's node types |
 | `internal/luaui` | the `ui` and `atlantis` Lua modules, render loop, timers, guards | atlantis's gopher-lua |
 
 `cmd/atlui` runs scripts (`examples/`); `cmd/demo` is the core without Lua (`-png FILE` renders a frame without a
@@ -135,6 +135,12 @@ v1: one opentype font (bundled, or set in config), rasterised with
 `golang.org/x/image/font/opentype`, plus a glyph cache. No shaping. If
 complex scripts are needed later, move to `go-text/typesetting`.
 
+Fallback: a rune the font lacks is drawn from the first fallback font
+loaded so far that has it, or else the one fontconfig picks for it
+(`fc-match sans-serif:charset=…`, once per rune; collections read by
+index). Colour emoji fonts (CBDT) can't be read by x/image, so emoji come
+from monochrome fonts or not at all.
+
 ## atlantis dependency
 
 atlantis now decodes PNGs on the server and turns file, temporary-file
@@ -160,6 +166,13 @@ snapshots over 64 MB.
 - When more than one client views a pane, cell size is taken from one
   owner. On other clients the image is scaled.
 - Hi-DPI: whether clients report device pixels or logical pixels.
+- atlantis answers OSC 4 (palette) queries but not OSC 10/11 (default
+  foreground and background), so under atlantis the theme takes only the
+  accent and warning from the terminal and keeps its own dark neutrals;
+  on a light terminal that's wrong. atlantis could answer 10/11 from the
+  client's colours.
+- Mouse reports are per cell (SGR 1006). SGR-pixel reports (1016) would
+  make drags and cursor placement exact, where clients send them.
 - Image memory: the tiles hold one pane's pixels as RGBA, decoded on the
   server. A 2000×1200 px pane is 9.6 MB, just under atlantis's 10 MB per
   screen; a 4K pane (33 MB) is over it, and tiles would be dropped. Either

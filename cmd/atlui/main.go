@@ -20,6 +20,7 @@ import (
 func main() {
 	unsafe := flag.Bool("unsafe", false, "open io and all of os to the script")
 	logPath := flag.String("log", "", "write the script's print output and errors to this file")
+	theme := flag.String("theme", "terminal", "colours: terminal (the terminal's, where it says) or default")
 	noAtl := flag.Bool("no-atlantis", false, "leave out the atlantis module")
 	atlCmd := flag.String("atlantis-cmd", os.Getenv("ATLUI_ATLANTIS"), "the command the atlantis module runs (default atlantis; $ATLUI_ATLANTIS)")
 	shot := flag.String("png", "", "paint one frame of a 120x40 pane (9x18 cells) to this PNG and quit")
@@ -41,7 +42,8 @@ func main() {
 		defer f.Close()
 		log = f
 	}
-	app, err := luaui.Load(flag.Arg(0), luaui.Options{Unsafe: *unsafe, Log: log, NoAtlantis: *noAtl, AtlantisCmd: *atlCmd})
+	app, err := luaui.Load(flag.Arg(0), luaui.Options{Unsafe: *unsafe, Log: log, NoAtlantis: *noAtl, AtlantisCmd: *atlCmd,
+		DefaultTheme: *theme == "default"})
 	if err != nil {
 		fail(err)
 	}

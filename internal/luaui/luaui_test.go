@@ -3,6 +3,7 @@ package luaui
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -240,5 +241,27 @@ end)`, Options{})
 	}
 	if got := a.tree.Find("state").Text; got != "picked 3 opened 3" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestTerminalTheme(t *testing.T) {
+	src := `
+local ui = require("ui")
+ui.run{theme = {warning = "#ff0000"}, render = function() return ui.label{"x", bg = "accent", id = "x"} end}`
+	a := load(t, src, Options{})
+	a.palette.Set("11;rgb:ffff/ffff/ffff")
+	a.palette.Set("4;4;rgb:00/00/80")
+	a.palette.Set("4;3;rgb:80/80/00")
+	a.applyPalette()
+	a.rerender()
+	th := a.tree.Theme
+	if th.BG != (color.RGBA{255, 255, 255, 255}) || th.Accent != (color.RGBA{0, 0, 0x80, 255}) {
+		t.Fatalf("bg %v accent %v", th.BG, th.Accent)
+	}
+	if th.Warning != (color.RGBA{255, 0, 0, 255}) {
+		t.Fatalf("the script's warning lost to the terminal's: %v", th.Warning)
+	}
+	if bg := a.tree.Find("x").Props.BG; bg == nil || *bg != th.Accent {
+		t.Fatal("a named colour isn't the terminal's")
 	}
 }
