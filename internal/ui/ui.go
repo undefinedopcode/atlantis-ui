@@ -5,7 +5,8 @@
 // across those renders.
 //
 // Node types and their fields follow puddle's protocol: column, row,
-// grid, card, label, button, spacer and box. Sizes are pixels.
+// grid, card, label, button, spacer, box, scroll and input. Sizes are
+// pixels. Scroll containers and cards clip what's in them.
 package ui
 
 import (
@@ -15,6 +16,7 @@ import (
 	"image/color"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/undefinedopcode/atlantis-graphics/internal/input"
 	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
@@ -34,6 +36,9 @@ type Node struct {
 	Children []*Node
 	// OnClick makes a node clickable and focusable.
 	OnClick func()
+	// OnChange and OnSubmit are an input's: its text after each edit, and
+	// when Enter is pressed.
+	OnChange, OnSubmit func(string)
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -60,6 +65,16 @@ type Props struct {
 	Style   string
 	NoWrap  bool
 	Primary bool
+	// Direction is a scroll container's: vertical (the default),
+	// horizontal or both. Follow keeps it at the end as content grows,
+	// while it is there.
+	Direction string
+	Follow    bool
+	// Value is an input's text, applied when it differs from the last
+	// render's (nil: the input keeps its own). Placeholder shows while
+	// it's empty.
+	Value       *string
+	Placeholder string
 }
 
 // Theme is the UI's colours, and its font size relative to the
@@ -96,7 +111,33 @@ type box struct {
 	clickable bool
 	face      *text.Face
 	sig       uint64
+	// clip is what of the surface the box may draw on; inner what its
+	// children may (less, for a scroll container or card).
+	clip, inner paint.Rect
+	scroll      *scrollState // a scroll container's
+	input       *inputState  // an input's
+	focusable   bool
 }
+
+// inputState is an input's text and cursor, kept by key.
+type inputState struct {
+	text    []rune
+	cursor  int
+	scrollX float32
+	value   *string // the Value last applied
+}
+
+// scrollState is a scroll container's position, kept by key.
+type scrollState struct {
+	x, y       float32
+	maxX, maxY float32
+	view       paint.Rect // the part that shows content
+	atEnd      bool
+	seen       bool
+}
+
+// scrollbarW is the room a scroll container keeps for its bar.
+const scrollbarW = 10
 
 // Tree is a laid-out UI. It isn't safe for concurrent use.
 type Tree struct {
@@ -110,11 +151,15 @@ type Tree struct {
 	byKey map[string]*box
 
 	hover, press, focus string // keys
+	scrolls             map[string]*scrollState
+	inputs              map[string]*inputState
+	pointer             image.Point
 }
 
 // New makes an empty tree with the default theme and the Go fonts.
 func New() *Tree {
-	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), byKey: map[string]*box{}}
+	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), byKey: map[string]*box{},
+		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}}
 }
 
 // Resize sets the surface's size in pixels and the terminal's cell
@@ -149,16 +194,20 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 		lroot.Style.Size[1] = layout.Percent(1)
 	}
 	layout.Compute(lroot, t.w, t.h)
-	for _, b := range t.boxes {
-		x, y := b.ln.Layout.X, b.ln.Layout.Y
-		if b.parent != nil {
-			x, y = x+b.parent.rect.X0, y+b.parent.rect.Y0
-		}
-		b.rect = paint.RectXYWH(x, y, b.ln.Layout.W, b.ln.Layout.H)
-	}
+	t.place()
 	for _, k := range []*string{&t.hover, &t.press, &t.focus} {
-		if t.byKey[*k] == nil || !t.byKey[*k].clickable {
+		if t.byKey[*k] == nil || !t.byKey[*k].focusable {
 			*k = ""
+		}
+	}
+	for k := range t.scrolls {
+		if t.byKey[k] == nil || t.byKey[k].scroll == nil {
+			delete(t.scrolls, k)
+		}
+	}
+	for k := range t.inputs {
+		if t.byKey[k] == nil || t.byKey[k].input == nil {
+			delete(t.inputs, k)
 		}
 	}
 	for _, b := range t.boxes {
@@ -167,11 +216,72 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	return t.diff(old)
 }
 
+// place puts every box where its layout and its scroll containers'
+// positions say, with what it may draw on.
+func (t *Tree) place() {
+	for _, b := range t.boxes {
+		x, y := b.ln.Layout.X, b.ln.Layout.Y
+		b.clip = paint.Rect{X1: t.w, Y1: t.h}
+		if p := b.parent; p != nil {
+			x, y = x+p.rect.X0, y+p.rect.Y0
+			if p.scroll != nil {
+				x, y = x-p.scroll.x, y-p.scroll.y
+			}
+			b.clip = p.inner
+		}
+		b.rect = paint.RectXYWH(x, y, b.ln.Layout.W, b.ln.Layout.H)
+		b.inner = b.clip
+		switch {
+		case b.scroll != nil:
+			l := b.ln.Layout
+			st := b.scroll
+			st.view = paint.RectXYWH(b.rect.X0, b.rect.Y0, l.W-l.ScrollbarW, l.H-l.ScrollbarH)
+			// The content's extent, from the children's boxes: leaves
+			// report overflow past their own (text past its padding).
+			var right, bottom float32
+			for _, c := range b.ln.Children {
+				right = max(right, c.Layout.X+c.Layout.W+c.Style.Margin.Right)
+				bottom = max(bottom, c.Layout.Y+c.Layout.H+c.Style.Margin.Bottom)
+			}
+			pad := b.ln.Style.Padding
+			st.maxX = max(0, right+pad.Right-(l.W-l.ScrollbarW))
+			st.maxY = max(0, bottom+pad.Bottom-(l.H-l.ScrollbarH))
+			if b.n.Props.Follow && (st.atEnd || !st.seen) {
+				st.y = st.maxY
+			}
+			st.x, st.y = min(max(st.x, 0), st.maxX), min(max(st.y, 0), st.maxY)
+			st.atEnd, st.seen = st.y >= st.maxY-0.5, true
+			b.inner = intersect(b.clip, st.view)
+		case b.n.Type == "card":
+			b.inner = intersect(b.clip, b.rect)
+		case b.input != nil:
+			t.keepCursorShown(b)
+		}
+	}
+}
+
+func intersect(a, b paint.Rect) paint.Rect {
+	r := paint.Rect{X0: max(a.X0, b.X0), Y0: max(a.Y0, b.Y0), X1: min(a.X1, b.X1), Y1: min(a.Y1, b.Y1)}
+	if r.X1 < r.X0 || r.Y1 < r.Y0 {
+		return paint.Rect{}
+	}
+	return r
+}
+
+// visible is the part of b's box (with room for a focus ring) that shows.
+func (b *box) visible() image.Rectangle {
+	return intersect(b.rect.Inset(-focusRing), b.clip).Bounds()
+}
+
 // diff gives the rectangles of boxes that came, went, or changed since
 // old.
 func (t *Tree) diff(old map[string]*box) []image.Rectangle {
 	var rs []image.Rectangle
-	add := func(b *box) { rs = append(rs, b.rect.Inset(-focusRing).Bounds()) }
+	add := func(b *box) {
+		if r := b.visible(); !r.Empty() {
+			rs = append(rs, r)
+		}
+	}
 	for k, b := range t.byKey {
 		o := old[k]
 		if o == nil || o.sig != b.sig {
@@ -197,7 +307,13 @@ func (t *Tree) signature(b *box) uint64 {
 	f := float32(-1)
 	fmt.Fprint(h, b.n.Type, "\x00", b.n.Text, "\x00", b.rect,
 		or(p.BG, none), or(p.Border, none), or(p.Color, none), or(p.BorderWidth, f), or(p.Radius, f),
-		p.Size, p.Style, p.NoWrap, p.Primary, b.key == t.hover, b.key == t.press, b.key == t.focus)
+		p.Size, p.Style, p.NoWrap, p.Primary, b.key == t.hover, b.key == t.press, b.key == t.focus, b.clip)
+	if b.scroll != nil {
+		fmt.Fprint(h, *b.scroll)
+	}
+	if in := b.input; in != nil {
+		fmt.Fprint(h, string(in.text), in.cursor, in.scrollX, p.Placeholder)
+	}
 	return h.Sum64()
 }
 
@@ -207,6 +323,7 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		key = "#" + n.ID
 	}
 	b := &box{n: n, key: key, parent: parent, clickable: n.OnClick != nil}
+	b.focusable = b.clickable
 	if t.byKey[key] != nil {
 		key += "@" + path // a repeated id: known by its place too
 		b.key = key
@@ -248,6 +365,55 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		s.Padding = layout.Edges{Left: size, Right: size, Top: size * 0.45, Bottom: size * 0.45}
 		s.AlignSelf = layout.AlignStart
 	case "spacer":
+		s.Grow = 1
+	case "input":
+		st := t.inputs[key]
+		if st == nil {
+			st = &inputState{}
+			t.inputs[key] = st
+		}
+		if v := n.Props.Value; v != nil && (st.value == nil || *st.value != *v) && *v != string(st.text) {
+			// The app changed it (not just echoed an edit back).
+			st.text, st.cursor = []rune(*v), len([]rune(*v))
+		}
+		st.value = n.Props.Value
+		st.cursor = min(st.cursor, len(st.text))
+		b.input, b.focusable = st, true
+		b.face = t.face(n, size)
+		face := b.face
+		ln.Measure = func(known [2]float32, _ [2]layout.AvailableSpace) [2]float32 {
+			w, h := known[0], known[1]
+			if w != w {
+				w = 14 * face.Size()
+			}
+			if h != h {
+				h = face.LineHeight
+			}
+			return [2]float32{w, h}
+		}
+		s.Padding = layout.Edges{Left: size * 0.6, Right: size * 0.6, Top: size * 0.4, Bottom: size * 0.4}
+		if parent != nil && parent.ln.Style.Display == layout.Flex && parent.ln.Style.Direction == layout.Row {
+			s.Grow = 1
+		}
+	case "scroll":
+		st := t.scrolls[key]
+		if st == nil {
+			st = &scrollState{}
+			t.scrolls[key] = st
+		}
+		b.scroll = st
+		s.Direction = layout.Column
+		switch n.Props.Direction {
+		case "horizontal":
+			s.Direction = layout.Row
+			s.Overflow = [2]layout.Overflow{layout.Scroll, layout.Hidden}
+		case "both":
+			s.Overflow = [2]layout.Overflow{layout.Scroll, layout.Scroll}
+		default:
+			s.Overflow = [2]layout.Overflow{layout.Hidden, layout.Scroll}
+		}
+		s.ScrolledMinContent = true
+		s.ScrollbarWidth = scrollbarW
 		s.Grow = 1
 	default: // column, box
 		s.Direction = layout.Column
@@ -357,23 +523,54 @@ func measureText(f *text.Face, s string, nowrap bool) layout.MeasureFunc {
 // Paint draws what of the tree falls in dst.
 func (t *Tree) Paint(dst *image.RGBA) {
 	paint.Fill(dst, dst.Bounds(), t.Theme.BG)
-	clip := dst.Bounds()
+	area := dst.Bounds()
 	var focused *box
+	var scrolls []*box
 	for _, b := range t.boxes {
-		if !b.rect.Inset(-focusRing).Bounds().Overlaps(clip) {
+		vis := b.visible().Intersect(area)
+		if vis.Empty() {
 			continue
 		}
-		t.paintBox(dst, b)
+		t.paintBox(dst.SubImage(intersect(b.rect, b.clip).Bounds().Intersect(area)).(*image.RGBA), b)
 		if b.key == t.focus {
 			focused = b
 		}
+		if b.scroll != nil {
+			scrolls = append(scrolls, b)
+		}
+	}
+	for _, b := range scrolls {
+		t.paintScrollbar(dst.SubImage(intersect(b.rect, b.clip).Bounds().Intersect(area)).(*image.RGBA), b)
 	}
 	if focused != nil {
 		r := float32(8)
 		if focused.n.Props.Radius != nil {
 			r = *focused.n.Props.Radius
 		}
-		paint.Box{Radius: r + 3, Border: t.Theme.Focus, BorderW: 2}.Draw(dst, focused.rect.Inset(-focusRing))
+		ring := dst.SubImage(focused.visible().Intersect(area)).(*image.RGBA)
+		paint.Box{Radius: r + 3, Border: t.Theme.Focus, BorderW: 2}.Draw(ring, focused.rect.Inset(-focusRing))
+	}
+}
+
+// paintScrollbar draws a scroll container's bars, where it has more than
+// shows.
+func (t *Tree) paintScrollbar(dst *image.RGBA, b *box) {
+	st := b.scroll
+	if st.maxY > 0 {
+		view := st.view.Y1 - st.view.Y0
+		thumb := max(view*view/(view+st.maxY), 24)
+		y := st.view.Y0 + (view-thumb)*st.y/st.maxY
+		x := b.rect.X1 - scrollbarW + 2
+		paint.Box{Radius: 3, Fill: t.Theme.Line}.Draw(dst, paint.Rect{X0: x, Y0: st.view.Y0 + 2, X1: x + 6, Y1: st.view.Y1 - 2})
+		paint.Box{Radius: 3, Fill: t.Theme.Dim}.Draw(dst, paint.Rect{X0: x, Y0: y + 2, X1: x + 6, Y1: y + thumb - 2})
+	}
+	if st.maxX > 0 {
+		view := st.view.X1 - st.view.X0
+		thumb := max(view*view/(view+st.maxX), 24)
+		x := st.view.X0 + (view-thumb)*st.x/st.maxX
+		y := b.rect.Y1 - scrollbarW + 2
+		paint.Box{Radius: 3, Fill: t.Theme.Line}.Draw(dst, paint.Rect{X0: st.view.X0 + 2, Y0: y, X1: st.view.X1 - 2, Y1: y + 6})
+		paint.Box{Radius: 3, Fill: t.Theme.Dim}.Draw(dst, paint.Rect{X0: x + 2, Y0: y, X1: x + thumb - 2, Y1: y + 6})
 	}
 }
 
@@ -428,9 +625,166 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		} else {
 			b.face.DrawBox(dst, in.X0, in.Y0, in.X1, b.rect.Y1, n.Text, fg)
 		}
+	case "input":
+		st := b.input
+		focused := b.key == t.focus
+		border := or(p.Border, th.Line)
+		if focused {
+			border = th.Accent
+		}
+		paint.Box{Radius: or(p.Radius, 6), Fill: or(p.BG, th.BG), Border: border, BorderW: or(p.BorderWidth, 1)}.Draw(dst, b.rect)
+		area := clipTo(dst, in)
+		base := in.Y0 + b.face.Ascent
+		if len(st.text) == 0 && p.Placeholder != "" {
+			b.face.Draw(area, in.X0, base, p.Placeholder, th.Dim)
+		} else {
+			b.face.Draw(area, in.X0-st.scrollX, base, string(st.text), or(p.Color, th.FG))
+		}
+		if focused {
+			x := in.X0 - st.scrollX + b.face.Advance(string(st.text[:st.cursor]))
+			paint.Fill(area, paint.Rect{X0: x, Y0: in.Y0, X1: x + 2, Y1: in.Y1}.Bounds(), th.Accent)
+		}
 	default:
 		t.paintPlain(dst, b)
 	}
+}
+
+// inputInner is the part of an input that shows text.
+func inputInner(b *box) paint.Rect {
+	pad := b.ln.Style.Padding
+	return paint.Rect{X0: b.rect.X0 + pad.Left, Y0: b.rect.Y0 + pad.Top, X1: b.rect.X1 - pad.Right, Y1: b.rect.Y1 - pad.Bottom}
+}
+
+// keepCursorShown scrolls an input's text sideways until its cursor shows.
+func (t *Tree) keepCursorShown(b *box) {
+	st := b.input
+	in := inputInner(b)
+	w := in.X1 - in.X0 - 2
+	cx := b.face.Advance(string(st.text[:st.cursor]))
+	switch {
+	case cx-st.scrollX > w:
+		st.scrollX = cx - w
+	case cx < st.scrollX:
+		st.scrollX = cx
+	}
+	st.scrollX = max(0, min(st.scrollX, b.face.Advance(string(st.text))-w))
+}
+
+// edit changes the focused input's text; it gives what to paint again,
+// and on_change, if the text changed.
+func (t *Tree) edit(b *box, k input.Key) (dirty []image.Rectangle, call func(), handled bool) {
+	st := b.input
+	text, cur := st.text, st.cursor
+	ctrl, alt := k.Mods&input.Ctrl != 0, k.Mods&input.Alt != 0
+	word := func(dir int) int { // the cursor's place after a word move
+		i := cur
+		if dir < 0 {
+			for i > 0 && text[i-1] == ' ' {
+				i--
+			}
+			for i > 0 && text[i-1] != ' ' {
+				i--
+			}
+			return i
+		}
+		for i < len(text) && text[i] == ' ' {
+			i++
+		}
+		for i < len(text) && text[i] != ' ' {
+			i++
+		}
+		return i
+	}
+	cut := func(from, to int) {
+		text = append(append([]rune{}, text[:from]...), text[to:]...)
+		cur = from
+	}
+	switch {
+	case k.Code == input.KeyChar && !ctrl && !alt:
+		text = append(append(append([]rune{}, text[:cur]...), k.Rune), text[cur:]...)
+		cur++
+	case k.Code == input.KeyChar && ctrl && k.Rune == 'a', k.Code == input.KeyHome:
+		cur = 0
+	case k.Code == input.KeyChar && ctrl && k.Rune == 'e', k.Code == input.KeyEnd:
+		cur = len(text)
+	case k.Code == input.KeyChar && ctrl && k.Rune == 'u':
+		cut(0, cur)
+	case k.Code == input.KeyChar && ctrl && k.Rune == 'k':
+		text = text[:cur:cur]
+	case k.Code == input.KeyChar && ctrl && k.Rune == 'w', k.Code == input.KeyBackspace && (ctrl || alt):
+		cut(word(-1), cur)
+	case k.Code == input.KeyBackspace:
+		if cur > 0 {
+			cut(cur-1, cur)
+		}
+	case k.Code == input.KeyDelete:
+		if cur < len(text) {
+			cut(cur, cur+1)
+		}
+	case k.Code == input.KeyLeft && (ctrl || alt):
+		cur = word(-1)
+	case k.Code == input.KeyRight && (ctrl || alt):
+		cur = word(1)
+	case k.Code == input.KeyLeft:
+		cur = max(cur-1, 0)
+	case k.Code == input.KeyRight:
+		cur = min(cur+1, len(text))
+	case k.Code == input.KeyEnter:
+		if f := b.n.OnSubmit; f != nil {
+			v := string(text)
+			return nil, func() { f(v) }, true
+		}
+		return nil, nil, true
+	default:
+		return nil, nil, false
+	}
+	return t.setText(b, text, cur), t.changed(b, text), true
+}
+
+func (t *Tree) setText(b *box, text []rune, cur int) []image.Rectangle {
+	st := b.input
+	st.text, st.cursor = text, cur
+	t.keepCursorShown(b)
+	return t.restate(b.key)
+}
+
+// changed is on_change for text, if it differs from what the app has.
+func (t *Tree) changed(b *box, text []rune) func() {
+	f := b.n.OnChange
+	v := string(text)
+	if f == nil || b.input.value != nil && *b.input.value == v {
+		return nil
+	}
+	return func() { f(v) }
+}
+
+// Paste puts text into the focused input (newlines become spaces).
+func (t *Tree) Paste(s string) (dirty []image.Rectangle, call func()) {
+	b := t.byKey[t.focus]
+	if b == nil || b.input == nil {
+		return nil, nil
+	}
+	ins := []rune(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s))
+	st := b.input
+	text := append(append(append([]rune{}, st.text[:st.cursor]...), ins...), st.text[st.cursor:]...)
+	return t.setText(b, text, st.cursor+len(ins)), t.changed(b, text)
+}
+
+// placeCursor puts an input's cursor at the character boundary nearest x.
+func (t *Tree) placeCursor(b *box, x float32) {
+	st := b.input
+	rel := x - inputInner(b).X0 + st.scrollX
+	best, bestD := 0, float32(math.MaxFloat32)
+	for i := 0; i <= len(st.text); i++ {
+		d := b.face.Advance(string(st.text[:i])) - rel
+		if d < 0 {
+			d = -d
+		}
+		if d < bestD {
+			best, bestD = i, d
+		}
+	}
+	st.cursor = best
 }
 
 // paintPlain draws a container's background and border, if it has any.
@@ -462,7 +816,9 @@ func (t *Tree) restate(ks ...string) []image.Rectangle {
 	for _, k := range ks {
 		if b := t.byKey[k]; b != nil {
 			b.sig = t.signature(b)
-			rs = append(rs, b.rect.Inset(-focusRing).Bounds())
+			if r := b.visible(); !r.Empty() {
+				rs = append(rs, r)
+			}
 		}
 	}
 	return rs
@@ -471,16 +827,125 @@ func (t *Tree) restate(ks ...string) []image.Rectangle {
 // hit is the topmost clickable box at p.
 func (t *Tree) hit(p image.Point) *box {
 	for i := len(t.boxes) - 1; i >= 0; i-- {
-		if b := t.boxes[i]; b.clickable && b.rect.Contains(p) {
+		if b := t.boxes[i]; b.focusable && b.rect.Contains(p) && b.clip.Contains(p) {
 			return b
 		}
 	}
 	return nil
 }
 
+// scrollAt is the innermost scroll container at p that can move by dx,
+// dy.
+func (t *Tree) scrollAt(p image.Point, dx, dy float32) *box {
+	for i := len(t.boxes) - 1; i >= 0; i-- {
+		b := t.boxes[i]
+		if b.scroll == nil || !intersect(b.scroll.view, b.clip).Contains(p) {
+			continue
+		}
+		st := b.scroll
+		if dy < 0 && st.y > 0 || dy > 0 && st.y < st.maxY || dx < 0 && st.x > 0 || dx > 0 && st.x < st.maxX {
+			return b
+		}
+	}
+	return nil
+}
+
+// scrollBy moves b's content and gives what to paint again.
+func (t *Tree) scrollBy(b *box, dx, dy float32) []image.Rectangle {
+	if b == nil {
+		return nil
+	}
+	st := b.scroll
+	st.x = min(max(st.x+dx, 0), st.maxX)
+	st.y = min(max(st.y+dy, 0), st.maxY)
+	st.atEnd = st.y >= st.maxY-0.5
+	return t.reposition()
+}
+
+// reposition places the boxes again after a scroll, without laying out.
+func (t *Tree) reposition() []image.Rectangle {
+	old := make(map[string]*box, len(t.byKey))
+	for k, b := range t.byKey {
+		c := *b
+		old[k] = &c
+	}
+	t.place()
+	for _, b := range t.boxes {
+		b.sig = t.signature(b)
+	}
+	return t.diff(old)
+}
+
+// reveal scrolls b's scroll containers until it shows, innermost first.
+func (t *Tree) reveal(b *box) []image.Rectangle {
+	moved := false
+	for a := b.parent; a != nil; a = a.parent {
+		if a.scroll == nil {
+			continue
+		}
+		st, v := a.scroll, a.scroll.view
+		const margin = 8
+		switch {
+		case b.rect.Y0 < v.Y0:
+			st.y -= v.Y0 - b.rect.Y0 + margin
+		case b.rect.Y1 > v.Y1:
+			st.y += min(b.rect.Y1-v.Y1+margin, b.rect.Y0-v.Y0)
+		default:
+			continue
+		}
+		st.y = min(max(st.y, 0), st.maxY)
+		st.atEnd = st.y >= st.maxY-0.5
+		moved = true
+		t.place()
+	}
+	if !moved {
+		return nil
+	}
+	return t.reposition()
+}
+
+// pageTarget is the scroll container keys page: the focused node's, the
+// one under the pointer, or the first.
+func (t *Tree) pageTarget() *box {
+	if b := t.byKey[t.focus]; b != nil {
+		for a := b.parent; a != nil; a = a.parent {
+			if a.scroll != nil {
+				return a
+			}
+		}
+	}
+	var first *box
+	for i := len(t.boxes) - 1; i >= 0; i-- {
+		if b := t.boxes[i]; b.scroll != nil {
+			if intersect(b.scroll.view, b.clip).Contains(t.pointer) {
+				return b
+			}
+			first = b
+		}
+	}
+	return first
+}
+
 // Pointer handles a mouse event at p (in pixels). It gives what to paint
 // again, and the handler to call, if the event was a click.
 func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point) (dirty []image.Rectangle, click func()) {
+	t.pointer = p
+	switch kind {
+	case input.ScrollUp, input.ScrollDown, input.ScrollLeft, input.ScrollRight:
+		step := t.FontSize() * 3.6
+		var dx, dy float32
+		switch kind {
+		case input.ScrollUp:
+			dy = -step
+		case input.ScrollDown:
+			dy = step
+		case input.ScrollLeft:
+			dx = -step
+		case input.ScrollRight:
+			dx = step
+		}
+		return t.scrollBy(t.scrollAt(p, dx, dy), dx, dy), nil
+	}
 	b := t.hit(p)
 	key := ""
 	if b != nil {
@@ -495,6 +960,9 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		if b != nil {
 			dirty = append(dirty, t.restate(t.press, t.focus, key)...)
 			t.press, t.focus = key, key
+			if b.input != nil {
+				t.placeCursor(b, float32(p.X))
+			}
 			dirty = append(dirty, t.restate(key)...)
 		}
 	case kind == input.MouseUp:
@@ -502,7 +970,7 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			pressed := t.press
 			t.press = ""
 			dirty = append(dirty, t.restate(pressed)...)
-			if pressed == key && b != nil {
+			if pressed == key && b != nil && b.clickable {
 				click = b.n.OnClick
 			}
 		}
@@ -516,12 +984,17 @@ func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled 
 	if k.Release {
 		return nil, nil, false
 	}
+	if b := t.byKey[t.focus]; b != nil && b.input != nil {
+		if dirty, call, ok := t.edit(b, k); ok {
+			return dirty, call, true
+		}
+	}
 	switch {
 	case k.Code == input.KeyTab || k.Code == input.KeyBackTab:
 		var order []string
 		at := -1
 		for _, b := range t.boxes {
-			if b.clickable {
+			if b.focusable {
 				if b.key == t.focus {
 					at = len(order)
 				}
@@ -542,7 +1015,18 @@ func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled 
 		}
 		old := t.focus
 		t.focus = order[next]
-		return t.restate(old, t.focus), nil, true
+		dirty = t.restate(old, t.focus)
+		return append(dirty, t.reveal(t.byKey[t.focus])...), nil, true
+	case k.Code == input.KeyPageUp || k.Code == input.KeyPageDown || k.Code == input.KeyHome || k.Code == input.KeyEnd:
+		b := t.pageTarget()
+		if b == nil {
+			return nil, nil, false
+		}
+		st := b.scroll
+		page := (st.view.Y1 - st.view.Y0) * 0.9
+		dy := map[input.KeyCode]float32{input.KeyPageUp: -page, input.KeyPageDown: page,
+			input.KeyHome: -st.y, input.KeyEnd: st.maxY - st.y}[k.Code]
+		return t.scrollBy(b, 0, dy), nil, true
 	case k.Code == input.KeyEnter || k.Code == input.KeyChar && k.Rune == ' ' && k.Mods == 0:
 		if b := t.byKey[t.focus]; b != nil && b.n.OnClick != nil {
 			return nil, b.n.OnClick, true

@@ -13,7 +13,7 @@ import (
 )
 
 // types are the node types ui.<type>{...} makes.
-var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box"}
+var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input"}
 
 // textTypes take a string as their first item: their text.
 var textTypes = map[string]bool{"label": true, "button": true, "card": true}
@@ -46,6 +46,12 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 	}
 	if f, ok := t.RawGetString("on_click").(*lua.LFunction); ok {
 		n.OnClick = a.callback(f)
+	}
+	if f, ok := t.RawGetString("on_change").(*lua.LFunction); ok {
+		n.OnChange = a.textCallback(f)
+	}
+	if f, ok := t.RawGetString("on_submit").(*lua.LFunction); ok {
+		n.OnSubmit = a.textCallback(f)
 	}
 
 	items := []lua.LValue{}
@@ -90,7 +96,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	num := func() float32 { f, _ := v.(lua.LNumber); return float32(f) }
 	fp := func() *float32 { f := num(); return &f }
 	switch k {
-	case "type", "id", "text", "on_click", "children":
+	case "type", "id", "text", "on_click", "on_change", "on_submit", "children":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -155,6 +161,15 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		p.NoWrap = lua.LVAsBool(v)
 	case "primary":
 		p.Primary = lua.LVAsBool(v)
+	case "direction":
+		p.Direction = lua.LVAsString(v)
+	case "follow":
+		p.Follow = lua.LVAsBool(v)
+	case "value":
+		s := lua.LVAsString(v)
+		p.Value = &s
+	case "placeholder":
+		p.Placeholder = lua.LVAsString(v)
 	default:
 		return fmt.Errorf("unknown field")
 	}

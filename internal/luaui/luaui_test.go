@@ -175,3 +175,43 @@ func TestKeyNames(t *testing.T) {
 		}
 	}
 }
+
+func TestInputAndScrollFromLua(t *testing.T) {
+	a := load(t, `
+local ui = require("ui")
+local items, draft = {}, ""
+ui.run(function()
+  local rows = {}
+  for i, s in ipairs(items) do rows[i] = ui.label{s, id = "item" .. i} end
+  return ui.column{padding = 10, gap = 8,
+    ui.scroll{id = "list", height = 120, follow = true, children = rows},
+    ui.row{gap = 8,
+      ui.input{id = "draft", value = draft, placeholder = "New item",
+        on_change = function(s) draft = s end,
+        on_submit = function(s) table.insert(items, s); draft = "" end},
+    },
+  }
+end)`, Options{})
+	a.tree.Key(input.Key{Code: input.KeyTab})
+	for i := range 12 {
+		for _, r := range "item" {
+			_, c, _ := a.tree.Key(input.Char(r))
+			c()
+		}
+		_, c, _ := a.tree.Key(input.Char(rune('a' + i)))
+		c()
+		_, c, _ = a.tree.Key(input.Key{Code: input.KeyEnter})
+		c()
+	}
+	if n := a.tree.Find("item12"); n == nil || n.Text != "iteml" {
+		t.Fatalf("item 12: %+v", n)
+	}
+	if v := a.tree.Find("draft").Props.Value; v == nil || *v != "" {
+		t.Fatal("the draft wasn't cleared on submit")
+	}
+	r12, _ := a.tree.Rect("item12")
+	l, _ := a.tree.Rect("list")
+	if r12.Y1 > l.Y1 || r12.Y0 < l.Y0 {
+		t.Fatalf("follow: the newest item %v isn't in view %v", r12, l)
+	}
+}

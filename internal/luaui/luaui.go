@@ -274,6 +274,14 @@ func (a *App) callback(f *lua.LFunction, args ...lua.LValue) func() {
 	}
 }
 
+// textCallback wraps a Lua handler that takes a string.
+func (a *App) textCallback(f *lua.LFunction) func(string) {
+	return func(s string) {
+		a.call(f, 0, lua.LString(s))
+		a.rerender()
+	}
+}
+
 // call runs f, keeping its error to show. It gives f's results.
 func (a *App) call(f *lua.LFunction, nret int, args ...lua.LValue) []lua.LValue {
 	L := a.L
@@ -354,6 +362,14 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 		}
 		if click != nil {
 			click()
+		}
+	case input.Paste:
+		dirty, call := a.tree.Paste(e.Text)
+		for _, r := range dirty {
+			h.Invalidate(r)
+		}
+		if call != nil {
+			call()
 		}
 	case input.Key:
 		if e.Release {
