@@ -172,6 +172,9 @@ func parseCSI(buf []byte) (Event, int) {
 		if final == 'u' {
 			return KeyboardEnhanced{}, n
 		}
+		if v, ok := strings.CutPrefix(params, "?997;"); ok && final == 'n' {
+			return SchemeChanged{Dark: v == "1"}, n
+		}
 		return nil, n // device attributes and other replies
 	}
 

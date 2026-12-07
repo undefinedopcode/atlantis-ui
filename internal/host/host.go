@@ -49,7 +49,9 @@ type Options struct {
 }
 
 // colourQueries ask for the terminal's foreground, background and 16
-// colours; the replies come to the app as input.OSC events.
+// colours; the replies come to the app as input.OSC events. They're asked
+// again when the terminal says its colours turned light or dark, and when
+// the pane gets focus (they may have changed without turning).
 var colourQueries = func() string {
 	s := "\x1b]10;?\x1b\\\x1b]11;?\x1b\\"
 	for i := range 16 {
@@ -63,10 +65,11 @@ var (
 		"\x1b[?25l" + // hide the cursor
 		"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h" + // mouse: buttons, drags, motion, SGR
 		"\x1b[?1004h" + // focus reports
+		"\x1b[?2031h" + // colour scheme changes
 		"\x1b[?2004h" + // bracketed paste
 		colourQueries +
 		"\x1b[?u\x1b[c" // the kitty keyboard protocol? (answered before device attributes)
-	leaveSeq = "\x1b[?2004l\x1b[?1004l" +
+	leaveSeq = "\x1b[?2004l\x1b[?2031l\x1b[?1004l" +
 		"\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l" +
 		"\x1b[?25h\x1b[?1049l"
 	// fallback cell size when the terminal gives none.
@@ -224,7 +227,10 @@ func (h *Host) dispatch(ev input.Event) {
 			// The client may have dropped the images (switching tabs,
 			// reattaching): send them all again.
 			h.surf.InvalidateAll()
+			io.WriteString(h.out, colourQueries)
 		}
+	case input.SchemeChanged:
+		io.WriteString(h.out, colourQueries)
 	}
 	h.app.Event(h, ev)
 }

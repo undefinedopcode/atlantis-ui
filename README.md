@@ -38,7 +38,9 @@ are puddle's, in pixels. Nodes:
   (`contain`, `cover`, `fill`)
 
 Colours follow the terminal's (its OSC 10/11 foreground and background
-and OSC 4 palette, where it answers); `ui.run{theme = {...}}` overrides
+and OSC 4 palette, where it answers), and change with them: they're
+asked again when the terminal says it turned light or dark (mode 2031)
+and when the pane gets focus. `ui.run{theme = {...}}` overrides
 any, `theme = {terminal = false}` or `--theme default` keeps the
 built-in dark theme. Characters the font lacks come from a system font
 that has them (fontconfig).

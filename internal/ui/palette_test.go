@@ -32,6 +32,9 @@ func TestThemeFrom(t *testing.T) {
 	if p.Set("52;c;abc") || p.Set("4;x;rgb:0/0/0") {
 		t.Fatal("not colours, yet set")
 	}
+	if p.Set("11;rgb:fa/fa/fa") || !p.Set("11;rgb:ff/ff/ff") || !p.Set("11;rgb:fafa/fafa/fafa") {
+		t.Fatal("only a change is news")
+	}
 	th := ThemeFrom(DefaultTheme(), p)
 	if th.BG != rgb(0xfafafa) || th.FG != rgb(0x202020) {
 		t.Fatalf("bg %v fg %v", th.BG, th.FG)

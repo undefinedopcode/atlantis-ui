@@ -18,7 +18,8 @@ type Palette struct {
 }
 
 // Set records a colour from the body of an OSC reply ("11;rgb:1e1e/1e1e/
-// 2e2e", "4;4;rgb:81/a2/be"), reporting whether it was one.
+// 2e2e", "4;4;rgb:81/a2/be"), reporting whether it was one it didn't
+// know (asked again, the terminal mostly says what it said before).
 func (p *Palette) Set(body string) bool {
 	num, rest, _ := strings.Cut(body, ";")
 	var dst **color.RGBA
@@ -39,7 +40,7 @@ func (p *Palette) Set(body string) bool {
 		return false
 	}
 	c, ok := ParseColor(rest)
-	if !ok {
+	if !ok || *dst != nil && **dst == c {
 		return false
 	}
 	*dst = &c

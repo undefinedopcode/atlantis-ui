@@ -15,7 +15,7 @@ import (
 )
 
 // Event is one of [Key], [Mouse], [Paste], [Resize], [KeyboardEnhanced],
-// [Focus], [CellSize] or [OSC].
+// [Focus], [SchemeChanged], [CellSize] or [OSC].
 type Event interface{ isEvent() }
 
 // Mods are modifier keys held during an event.
@@ -117,6 +117,10 @@ type KeyboardEnhanced struct{}
 // Focus is a focus report (mode 1004): the pane gained or lost focus.
 type Focus struct{ In bool }
 
+// SchemeChanged is the terminal saying its colours turned dark or light
+// (mode 2031: CSI ? 997 ; 1 n is dark, 2 light).
+type SchemeChanged struct{ Dark bool }
+
 // CellSize is the reply to CSI 16 t: a cell's size in pixels.
 type CellSize struct{ W, H int }
 
@@ -125,6 +129,7 @@ type CellSize struct{ W, H int }
 type OSC struct{ Body string }
 
 func (Focus) isEvent()            {}
+func (SchemeChanged) isEvent()    {}
 func (CellSize) isEvent()         {}
 func (OSC) isEvent()              {}
 func (Key) isEvent()              {}

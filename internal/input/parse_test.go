@@ -59,6 +59,7 @@ func TestParse(t *testing.T) {
 		"\x1b[?62;22c":                     nil,
 		"\x1b[57441u":                      nil, // a lone modifier key
 		"\x1b[I\x1b[O":                     {Focus{In: true}, Focus{}},
+		"\x1b[?997;2n\x1b[?997;1n":         {SchemeChanged{}, SchemeChanged{Dark: true}},
 		"\x1b[6;18;9t":                     {CellSize{W: 9, H: 18}},
 		"\x1b_Gi=1;OK\x1b\\x":              {Char('x')},
 		"\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\": {OSC{Body: "11;rgb:1e1e/1e1e/2e2e"}},
