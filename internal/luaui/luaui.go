@@ -391,6 +391,22 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 			return
 		}
 		name := KeyName(e)
+		if name == "ctrl+c" || name == "ctrl+x" {
+			// With text selected, copy (and cut) rather than quit.
+			if sel := a.tree.Selection(); sel != "" {
+				h.Copy(sel)
+				if name == "ctrl+x" {
+					_, dirty, call := a.tree.Cut()
+					for _, r := range dirty {
+						h.Invalidate(r)
+					}
+					if call != nil {
+						call()
+					}
+				}
+				return
+			}
+		}
 		if name == "ctrl+c" || name == "ctrl+q" {
 			h.Quit()
 			return

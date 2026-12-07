@@ -168,3 +168,68 @@ func TestInputScrollsToItsCursor(t *testing.T) {
 		t.Fatalf("Home left it scrolled to %v", st.scrollX)
 	}
 }
+
+func shifted(c input.KeyCode, mods input.Mods) input.Key {
+	return input.Key{Code: c, Mods: mods | input.Shift}
+}
+
+func TestInputSelection(t *testing.T) {
+	v := "hello brave world"
+	f := &form{value: &v}
+	tr := tree()
+	tr.Set(f.node())
+	tr.Key(input.Key{Code: input.KeyTab})
+	// The cursor's at the end; select the last word.
+	typeKeys(t, tr, f, shifted(input.KeyLeft, input.Ctrl))
+	if s := tr.Selection(); s != "world" {
+		t.Fatalf("selected %q", s)
+	}
+	typeKeys(t, tr, f, chars("there")...)
+	if *f.value != "hello brave there" || tr.Selection() != "" {
+		t.Fatalf("typing over it: %q, still selected %q", *f.value, tr.Selection())
+	}
+	// Shift+Home, then Backspace.
+	typeKeys(t, tr, f, input.Key{Code: input.KeyLeft, Mods: input.Ctrl}, shifted(input.KeyHome, 0))
+	if s := tr.Selection(); s != "hello brave " {
+		t.Fatalf("selected %q", s)
+	}
+	// Right without Shift goes to the selection's end and drops it.
+	typeKeys(t, tr, f, input.Key{Code: input.KeyRight})
+	if tr.Selection() != "" || tr.inputs["#name"].cursor != 12 {
+		t.Fatalf("cursor %d", tr.inputs["#name"].cursor)
+	}
+	typeKeys(t, tr, f, shifted(input.KeyLeft, 0), shifted(input.KeyLeft, 0), input.Key{Code: input.KeyBackspace})
+	if *f.value != "hello bravthere" {
+		t.Fatalf("%q", *f.value)
+	}
+	// Paste replaces a selection; Cut removes one.
+	typeKeys(t, tr, f, shifted(input.KeyRight, 0))
+	_, call := tr.Paste("e t")
+	call()
+	tr.Set(f.node())
+	if *f.value != "hello brave there" {
+		t.Fatalf("%q", *f.value)
+	}
+	typeKeys(t, tr, f, shifted(input.KeyEnd, 0))
+	sel, _, call := tr.Cut()
+	call()
+	tr.Set(f.node())
+	if sel != "here" || *f.value != "hello brave t" {
+		t.Fatalf("cut %q, left %q", sel, *f.value)
+	}
+	// Dragging across the text selects it.
+	in, _ := tr.Rect("name")
+	y := int(in.Y0+in.Y1) / 2
+	tr.Pointer(input.MouseDown, input.ButtonLeft, image.Pt(int(in.X0)+2, y))
+	tr.Pointer(input.MouseDrag, input.ButtonLeft, image.Pt(int(in.X1)-4, y))
+	tr.Pointer(input.MouseUp, input.ButtonLeft, image.Pt(int(in.X1)-4, y))
+	if s := tr.Selection(); s != "hello brave t" {
+		t.Fatalf("drag selected %q", s)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 800, 600))
+	tr.Paint(img)
+	ir := inputInner(tr.byKey["#name"])
+	if c := img.RGBAAt(int(ir.X0)+1, int(ir.Y0)+1); c == tr.Theme.BG {
+		t.Fatal("the selection isn't drawn")
+	}
+}

@@ -25,7 +25,9 @@ bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 `ui.after`) and unhandled key (`on_key`); only what changed is repainted
 and sent. Nodes are `column`, `row`, `grid`, `card`, `label`, `button`,
 `spacer`, `box`, `scroll` (wheel, PageUp/PageDown/Home/End, `follow`)
-and `input` (`value`, `placeholder`, `on_change`, `on_submit`), with
+and `input` (`value`, `placeholder`, `on_change`, `on_submit`; Shift
+or a drag selects, ctrl+c copies a selection with OSC 52 and ctrl+x
+cuts it), with
 puddle's layout fields in pixels. Tab moves focus, Enter clicks, ctrl+c
 quits.
 

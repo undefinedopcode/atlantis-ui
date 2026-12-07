@@ -8,6 +8,7 @@
 package host
 
 import (
+	"encoding/base64"
 	"fmt"
 	"image"
 	"io"
@@ -257,6 +258,11 @@ func (h *Host) Point(m input.Mouse) image.Point {
 // LastFrame is what the last frame sent, and how many frames there have
 // been.
 func (h *Host) LastFrame() (surface.Stats, int) { return h.last, h.frames }
+
+// Copy puts s on the clipboard with OSC 52, where the terminal allows it.
+func (h *Host) Copy(s string) {
+	fmt.Fprintf(h.out, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(s)))
+}
 
 // Quit ends Run once the current call returns.
 func (h *Host) Quit() { h.quit = true }

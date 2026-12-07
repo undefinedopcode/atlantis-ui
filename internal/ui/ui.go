@@ -123,6 +123,7 @@ type box struct {
 type inputState struct {
 	text    []rune
 	cursor  int
+	anchor  int // the selection's other end: the cursor when there's none
 	scrollX float32
 	value   *string // the Value last applied
 }
@@ -313,7 +314,7 @@ func (t *Tree) signature(b *box) uint64 {
 		fmt.Fprint(h, *b.scroll, t.drag != nil && t.drag.key == b.key)
 	}
 	if in := b.input; in != nil {
-		fmt.Fprint(h, string(in.text), in.cursor, in.scrollX, p.Placeholder)
+		fmt.Fprint(h, string(in.text), in.cursor, in.anchor, in.scrollX, p.Placeholder)
 	}
 	return h.Sum64()
 }
@@ -376,6 +377,7 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		if v := n.Props.Value; v != nil && (st.value == nil || *st.value != *v) && *v != string(st.text) {
 			// The app changed it (not just echoed an edit back).
 			st.text, st.cursor = []rune(*v), len([]rune(*v))
+			st.anchor = st.cursor
 		}
 		st.value = n.Props.Value
 		st.cursor = min(st.cursor, len(st.text))
@@ -720,6 +722,15 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		paint.Box{Radius: or(p.Radius, 6), Fill: or(p.BG, th.BG), Border: border, BorderW: or(p.BorderWidth, 1)}.Draw(dst, b.rect)
 		area := clipTo(dst, in)
 		base := in.Y0 + b.face.Ascent
+		if lo, hi := st.selection(); lo != hi {
+			x0 := in.X0 - st.scrollX + b.face.Advance(string(st.text[:lo]))
+			x1 := in.X0 - st.scrollX + b.face.Advance(string(st.text[:hi]))
+			sel := mix(th.BG, th.Accent, 0.4)
+			if !focused {
+				sel = mix(th.BG, th.Dim, 0.35)
+			}
+			paint.Fill(area, paint.Rect{X0: x0, Y0: in.Y0, X1: x1, Y1: in.Y1}.Bounds(), sel)
+		}
 		if len(st.text) == 0 && p.Placeholder != "" {
 			b.face.Draw(area, in.X0, base, p.Placeholder, th.Dim)
 		} else {
@@ -755,12 +766,19 @@ func (t *Tree) keepCursorShown(b *box) {
 	st.scrollX = max(0, min(st.scrollX, b.face.Advance(string(st.text))-w))
 }
 
+// selection is the selected part of an input's text, [lo, hi).
+func (st *inputState) selection() (lo, hi int) {
+	return min(st.cursor, st.anchor), max(st.cursor, st.anchor)
+}
+
 // edit changes the focused input's text; it gives what to paint again,
-// and on_change, if the text changed.
+// and on_change, if the text changed. Shift with a movement key selects;
+// typing, Backspace and Delete replace the selection.
 func (t *Tree) edit(b *box, k input.Key) (dirty []image.Rectangle, call func(), handled bool) {
 	st := b.input
-	text, cur := st.text, st.cursor
-	ctrl, alt := k.Mods&input.Ctrl != 0, k.Mods&input.Alt != 0
+	text, cur, anchor := st.text, st.cursor, st.anchor
+	lo, hi := st.selection()
+	ctrl, alt, shift := k.Mods&input.Ctrl != 0, k.Mods&input.Alt != 0, k.Mods&input.Shift != 0
 	word := func(dir int) int { // the cursor's place after a word move
 		i := cur
 		if dir < 0 {
@@ -784,20 +802,24 @@ func (t *Tree) edit(b *box, k input.Key) (dirty []image.Rectangle, call func(), 
 		text = append(append([]rune{}, text[:from]...), text[to:]...)
 		cur = from
 	}
+	move := -1 // where a movement key takes the cursor
 	switch {
 	case k.Code == input.KeyChar && !ctrl && !alt:
+		cut(lo, hi)
 		text = append(append(append([]rune{}, text[:cur]...), k.Rune), text[cur:]...)
 		cur++
 	case k.Code == input.KeyChar && ctrl && k.Rune == 'a', k.Code == input.KeyHome:
-		cur = 0
+		move = 0
 	case k.Code == input.KeyChar && ctrl && k.Rune == 'e', k.Code == input.KeyEnd:
-		cur = len(text)
+		move = len(text)
 	case k.Code == input.KeyChar && ctrl && k.Rune == 'u':
 		cut(0, cur)
 	case k.Code == input.KeyChar && ctrl && k.Rune == 'k':
 		text = text[:cur:cur]
 	case k.Code == input.KeyChar && ctrl && k.Rune == 'w', k.Code == input.KeyBackspace && (ctrl || alt):
 		cut(word(-1), cur)
+	case (k.Code == input.KeyBackspace || k.Code == input.KeyDelete) && lo != hi:
+		cut(lo, hi)
 	case k.Code == input.KeyBackspace:
 		if cur > 0 {
 			cut(cur-1, cur)
@@ -807,13 +829,19 @@ func (t *Tree) edit(b *box, k input.Key) (dirty []image.Rectangle, call func(), 
 			cut(cur, cur+1)
 		}
 	case k.Code == input.KeyLeft && (ctrl || alt):
-		cur = word(-1)
+		move = word(-1)
 	case k.Code == input.KeyRight && (ctrl || alt):
-		cur = word(1)
+		move = word(1)
 	case k.Code == input.KeyLeft:
-		cur = max(cur-1, 0)
+		move = max(cur-1, 0)
+		if lo != hi && !shift {
+			move = lo
+		}
 	case k.Code == input.KeyRight:
-		cur = min(cur+1, len(text))
+		move = min(cur+1, len(text))
+		if lo != hi && !shift {
+			move = hi
+		}
 	case k.Code == input.KeyEnter:
 		if f := b.n.OnSubmit; f != nil {
 			v := string(text)
@@ -823,14 +851,47 @@ func (t *Tree) edit(b *box, k input.Key) (dirty []image.Rectangle, call func(), 
 	default:
 		return nil, nil, false
 	}
-	return t.setText(b, text, cur), t.changed(b, text), true
+	if move >= 0 {
+		cur = move
+		if !shift {
+			anchor = cur
+		}
+		return t.setText(b, text, cur, anchor), nil, true
+	}
+	return t.setText(b, text, cur, cur), t.changed(b, text), true
 }
 
-func (t *Tree) setText(b *box, text []rune, cur int) []image.Rectangle {
+func (t *Tree) setText(b *box, text []rune, cur, anchor int) []image.Rectangle {
 	st := b.input
-	st.text, st.cursor = text, cur
+	st.text, st.cursor, st.anchor = text, cur, anchor
 	t.keepCursorShown(b)
 	return t.restate(b.key)
+}
+
+// Selection is the text selected in the focused input, if any.
+func (t *Tree) Selection() string {
+	b := t.byKey[t.focus]
+	if b == nil || b.input == nil {
+		return ""
+	}
+	lo, hi := b.input.selection()
+	return string(b.input.text[lo:hi])
+}
+
+// Cut removes the focused input's selection, giving it and on_change.
+func (t *Tree) Cut() (sel string, dirty []image.Rectangle, call func()) {
+	b := t.byKey[t.focus]
+	if b == nil || b.input == nil {
+		return "", nil, nil
+	}
+	st := b.input
+	lo, hi := st.selection()
+	if lo == hi {
+		return "", nil, nil
+	}
+	sel = string(st.text[lo:hi])
+	text := append(append([]rune{}, st.text[:lo]...), st.text[hi:]...)
+	return sel, t.setText(b, text, lo, lo), t.changed(b, text)
 }
 
 // changed is on_change for text, if it differs from what the app has.
@@ -851,12 +912,14 @@ func (t *Tree) Paste(s string) (dirty []image.Rectangle, call func()) {
 	}
 	ins := []rune(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s))
 	st := b.input
-	text := append(append(append([]rune{}, st.text[:st.cursor]...), ins...), st.text[st.cursor:]...)
-	return t.setText(b, text, st.cursor+len(ins)), t.changed(b, text)
+	lo, hi := st.selection()
+	text := append(append(append([]rune{}, st.text[:lo]...), ins...), st.text[hi:]...)
+	return t.setText(b, text, lo+len(ins), lo+len(ins)), t.changed(b, text)
 }
 
-// placeCursor puts an input's cursor at the character boundary nearest x.
-func (t *Tree) placeCursor(b *box, x float32) {
+// placeCursor puts an input's cursor at the character boundary nearest
+// x; with extend, the selection's anchor stays where it was.
+func (t *Tree) placeCursor(b *box, x float32, extend bool) {
 	st := b.input
 	rel := x - inputInner(b).X0 + st.scrollX
 	best, bestD := 0, float32(math.MaxFloat32)
@@ -870,6 +933,10 @@ func (t *Tree) placeCursor(b *box, x float32) {
 		}
 	}
 	st.cursor = best
+	if !extend {
+		st.anchor = best
+	}
+	t.keepCursorShown(b)
 }
 
 // paintPlain draws a container's background and border, if it has any.
@@ -1062,9 +1129,14 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			dirty = append(dirty, t.restate(t.press, t.focus, key)...)
 			t.press, t.focus = key, key
 			if b.input != nil {
-				t.placeCursor(b, float32(p.X))
+				t.placeCursor(b, float32(p.X), false)
 			}
 			dirty = append(dirty, t.restate(key)...)
+		}
+	case kind == input.MouseDrag:
+		if pb := t.byKey[t.press]; pb != nil && pb.input != nil {
+			t.placeCursor(pb, float32(p.X), true)
+			dirty = append(dirty, t.restate(pb.key)...)
 		}
 	case kind == input.MouseUp:
 		if t.press != "" {
