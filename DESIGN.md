@@ -4,7 +4,7 @@ A scriptable UI engine that draws pixel UIs inside atlantis / Rex panes
 with the Kitty graphics protocol. A UI is a Lua script; the engine is a Go
 program that runs in a pane like any other.
 
-Status: the engine core is built, without Lua or text yet:
+Status: the engine core and text are built; Lua isn't yet:
 
 | package | what | from |
 |---|---|---|
@@ -14,6 +14,7 @@ Status: the engine core is built, without Lua or text yet:
 | `internal/host` | terminal setup and restore, event loop, frame pacing | new |
 | `internal/layout` | flexbox and grid (a Taffy port) | zeropoint `internal/layout` at 674f154 |
 | `internal/paint` | fills, antialiased rounded boxes with borders | new |
+| `internal/text` | OpenType glyphs, subpixel cache, kerning, wrapping | new (x/image) |
 
 `cmd/demo` puts them together (`-png FILE` renders a frame without a
 terminal); `cmd/spike` is the first measurement.

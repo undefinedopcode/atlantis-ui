@@ -17,6 +17,7 @@ import (
 	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
 	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
 	"github.com/undefinedopcode/atlantis-graphics/internal/surface"
+	"github.com/undefinedopcode/atlantis-graphics/internal/text"
 )
 
 var (
@@ -27,7 +28,15 @@ var (
 	selected = color.RGBA{0xe0, 0x8a, 0x3c, 0xff}
 	focus    = color.RGBA{0x7a, 0xa2, 0xf7, 0xff}
 	header   = color.RGBA{0x2f, 0x33, 0x45, 0xff}
+	ink      = color.RGBA{0xdc, 0xdf, 0xe8, 0xff}
+	dim      = color.RGBA{0x8a, 0x90, 0xa6, 0xff}
 )
+
+var cardText = []struct{ title, body string }{
+	{"Layout", "Flex rows and columns, and CSS grid, from zeropoint's Taffy port. Resize the pane and everything follows."},
+	{"Tiles", "The pane is cut into tiles of whole cells. Only tiles that changed are painted and sent again, as Kitty images."},
+	{"Input", "Hover and click with the mouse. Tab and Shift+Tab move focus; Enter or space selects. r sends everything again; q quits."},
+}
 
 type demo struct {
 	header paint.Rect
@@ -35,6 +44,9 @@ type demo struct {
 	hover  int // -1: none
 	focus  int
 	sel    map[int]bool
+
+	body, title *text.Face
+	stats       string
 }
 
 func main() {
@@ -95,6 +107,9 @@ func (d *demo) Resize(h *host.Host, g surface.Geometry) {
 		s.Size = [2]layout.Dimension{layout.Percent(1), layout.Percent(1)}
 	}), Children: []*layout.Node{hdr, row, grid}}
 
+	size := float32(g.CellH) * 0.78
+	d.body, d.title = text.GoRegular().Face(size), text.GoBold().Face(size*1.25)
+
 	px := g.Px()
 	layout.Compute(root, float32(px.X), float32(px.Y))
 
@@ -119,6 +134,12 @@ func (d *demo) dirty(h *host.Host, i int) {
 }
 
 func (d *demo) Event(h *host.Host, ev input.Event) {
+	if h != nil {
+		st, n := h.LastFrame()
+		g := h.Geometry()
+		d.stats = fmt.Sprintf("%d×%d px · %d frames · last %d tiles, %.1f KB", g.Px().X, g.Px().Y, n, st.Tiles, float64(st.Bytes)/1024)
+		h.Invalidate(d.header.Bounds())
+	}
 	switch e := ev.(type) {
 	case input.Mouse:
 		hit := -1
@@ -165,6 +186,11 @@ func (d *demo) Event(h *host.Host, ev input.Event) {
 func (d *demo) Paint(dst *image.RGBA) {
 	paint.Fill(dst, dst.Bounds(), bg)
 	paint.Box{Radius: 10, Fill: header, Border: line, BorderW: 1}.Draw(dst, d.header)
+	mid := (d.header.Y0 + d.header.Y1) / 2
+	d.title.Draw(dst, d.header.X0+16, mid+d.title.Ascent/2-2, "atlantis-graphics", ink)
+	if d.stats != "" {
+		d.body.Draw(dst, d.header.X1-16-d.body.Advance(d.stats), mid+d.body.Ascent/2-2, d.stats, dim)
+	}
 	for i, r := range d.items {
 		b := paint.Box{Radius: 12, Fill: panel, Border: line, BorderW: 1}
 		if i == d.hover {
@@ -174,6 +200,18 @@ func (d *demo) Paint(dst *image.RGBA) {
 			b.Border, b.BorderW = selected, 3
 		}
 		b.Draw(dst, r)
+		pad := float32(16)
+		in := r.Inset(pad)
+		if i < len(cardText) {
+			d.title.Draw(dst, in.X0, in.Y0+d.title.Ascent, cardText[i].title, ink)
+			d.body.DrawBox(dst, in.X0, in.Y0+d.title.LineHeight+8, in.X1, in.Y1, cardText[i].body, dim)
+		} else {
+			label := fmt.Sprintf("Cell %d", i-len(cardText)+1)
+			if d.sel[i] {
+				label += " · selected"
+			}
+			d.body.Draw(dst, in.X0, in.Y0+d.body.Ascent, label, ink)
+		}
 		if i == d.focus {
 			paint.Box{Radius: 15, Border: focus, BorderW: 2}.Draw(dst, r.Inset(-4))
 		}
