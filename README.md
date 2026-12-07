@@ -48,6 +48,12 @@ are puddle's, in pixels. Nodes:
   or a press elsewhere closes it
 - `tabs`: `items`, `selected`, `on_select` (the content is yours to
   show); Left and Right move between them
+- `tree`: `items`, each `{text, id = ..., detail = ..., icon = ...,
+  color = ..., open = ..., children = {...}}` (`children = true`: some
+  not given yet), `selected` (an id), `on_select(id)`,
+  `on_activate(id)` (Enter, double click; without it they open and
+  close), `on_expand(id, open)`. Right opens or goes in, Left closes or
+  goes up; open items and the selection hold by id
 - `progress`: `value` from 0 to 1, `color`
 - `sparkline`: `values`, `min`, `max` (else the values'), `color`;
   40 pixels high unless `height` says
@@ -86,6 +92,12 @@ file not there yet), `l:append(...)`, `l:clear()`, `l:count(text)`,
 `l:tail(n)`, `l:status()`, `#l`; with `--unsafe`, `l:run{"journalctl",
 "-f"}`. Without `--unsafe` a script follows only files named after it on
 the command line (`atlui logs.lua /var/log/app.log`, its `arg[1]`).
+`require("fs")` lists folders, read-only: `fs.list(dir)` (folders
+first: `name`, `path`, `dir`, `link`, `size`, `modified`) and
+`fs.stat(path)`, under paths named after the script, or anywhere with
+`--unsafe`. `examples/tree.lua` is a process tree, or, given a folder, a
+file browser.
+
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
 smaller widgets.
 

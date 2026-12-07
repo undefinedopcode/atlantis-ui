@@ -54,6 +54,9 @@ type Node struct {
 	// points.
 	Items  []string
 	Values []float64
+	// TreeItems are a tree's items, Tree its callbacks.
+	TreeItems []*TreeItem
+	Tree      TreeHandlers
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -99,6 +102,9 @@ type Props struct {
 	// Selected is a list's or table's selected item, counting from 0
 	// (nil: the list keeps its own; -1: none).
 	Selected *int
+	// SelectedID is a tree's selected item (applied when it changes;
+	// nil: the tree keeps its own).
+	SelectedID *string
 	// Aligns are a table's columns' TextAlign. Sort is the column a
 	// table's rows are sorted by (from 0; nil: none), shown by its
 	// header, Descending which way.
@@ -159,6 +165,7 @@ type box struct {
 	item        int        // an item's place in its list
 	picture     *picture   // an image's
 	log         *logCache  // a log's lines'
+	tree        *treeState // a tree's
 	header      *box       // a table's header grid, or a table row's table's
 }
 
@@ -202,6 +209,7 @@ type Tree struct {
 	lists               map[string]*listState
 	pictures            map[string]*picture
 	logs                map[string]*logCache
+	trees               map[string]*treeState
 	// open is the select whose popup shows (its key); popupFrom the
 	// popup's first box in boxes (0: none).
 	open      string
@@ -215,7 +223,7 @@ type Tree struct {
 // New makes an empty tree with the default theme and the Go fonts.
 func New() *Tree {
 	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), Mono: text.GoMono(),
-		byKey: map[string]*box{}, logs: map[string]*logCache{},
+		byKey: map[string]*box{}, logs: map[string]*logCache{}, trees: map[string]*treeState{},
 		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}, lists: map[string]*listState{},
 		pictures: map[string]*picture{}}
 }
@@ -271,6 +279,11 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	for k := range t.inputs {
 		if t.byKey[k] == nil || t.byKey[k].input == nil {
 			delete(t.inputs, k)
+		}
+	}
+	for k := range t.trees {
+		if t.byKey[k] == nil || t.byKey[k].tree == nil {
+			delete(t.trees, k)
 		}
 	}
 	for k := range t.logs {
@@ -388,6 +401,11 @@ func (t *Tree) signature(b *box) uint64 {
 	switch b.n.Type {
 	case "checkbox", "switch", "tab", "option":
 		fmt.Fprint(h, p.Checked)
+	case "treerow":
+		if r, st, ok := b.row(); ok {
+			it := r.item
+			fmt.Fprint(h, it.ID, it.Text, it.Detail, it.Icon, or(it.Color, color.RGBA{}), it.branch(), r.depth, st.open[it.ID])
+		}
 	case "progress":
 		fmt.Fprint(h, p.Progress)
 	case "sparkline":
@@ -499,6 +517,10 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		}
 	case "list":
 		t.listBox(b, n, &s)
+	case "tree":
+		children = t.treeBox(b, n, &s)
+	case "treerow":
+		t.treeRowBox(b, n, size)
 	case "image":
 		b.picture = t.picture(n.Props.Src)
 		ln.Measure = measureImage(b.picture)
@@ -865,6 +887,8 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		t.paintRow(dst, b, in)
 	case "loglines":
 		t.paintLog(dst, b)
+	case "treerow":
+		t.paintTreeRow(dst, b, in)
 	case "input":
 		st := b.input
 		focused := b.key == t.focus
@@ -1330,6 +1354,11 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			if b.list != nil {
 				d, sel := t.listPress(b, p)
 				dirty, click = append(dirty, d...), sel
+				if b.tree != nil {
+					if toggle := t.treePress(b, p); toggle != nil {
+						click = chain(sel, toggle)
+					}
+				}
 			}
 			dirty = append(dirty, t.restate(key)...)
 		}
@@ -1359,6 +1388,11 @@ func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled 
 	}
 	if b := t.byKey[t.focus]; b != nil && b.input != nil {
 		if dirty, call, ok := t.edit(b, k); ok {
+			return dirty, call, true
+		}
+	}
+	if b := t.byKey[t.focus]; b != nil && b.tree != nil {
+		if dirty, call, ok := t.treeKey(b, k); ok {
 			return dirty, call, true
 		}
 	}
@@ -1443,4 +1477,15 @@ func (t *Tree) Rect(id string) (paint.Rect, bool) {
 		return b.rect, true
 	}
 	return paint.Rect{}, false
+}
+
+// chain calls each of fs that isn't nil, in order.
+func chain(fs ...func()) func() {
+	return func() {
+		for _, f := range fs {
+			if f != nil {
+				f()
+			}
+		}
+	}
 }

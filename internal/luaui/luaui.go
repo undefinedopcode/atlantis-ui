@@ -119,6 +119,7 @@ func Load(path string, o Options) (*App, error) {
 	L.PreloadModule("ui", a.module)
 	L.PreloadModule("proc", a.procModule)
 	L.PreloadModule("log", a.logModule)
+	L.PreloadModule("fs", a.fsModule)
 	if !o.NoAtlantis {
 		L.PreloadModule("atlantis", a.atlantisModule)
 	}

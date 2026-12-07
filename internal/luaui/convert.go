@@ -15,7 +15,7 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree"}
 
 // textTypes take a string as their first item: their text.
 var textTypes = map[string]bool{"checkbox": true, "switch": true, "label": true, "button": true, "card": true}
@@ -71,7 +71,11 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			a.rerender()
 		}
 	}
-	if items, ok := t.RawGetString("items").(*lua.LTable); ok {
+	if n.Type == "tree" {
+		if err := a.treeNode(n, t, where); err != nil {
+			return nil, err
+		}
+	} else if items, ok := t.RawGetString("items").(*lua.LTable); ok {
 		n.Items = cells(items)
 	}
 	if vs, ok := t.RawGetString("values").(*lua.LTable); ok {
@@ -162,7 +166,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	fp := func() *float32 { f := num(); return &f }
 	switch k {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
-		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max":
+		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -269,6 +273,11 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "placeholder":
 		p.Placeholder = lua.LVAsString(v)
 	case "selected":
+		if s, ok := v.(lua.LString); ok { // a tree's: an item's id
+			id := string(s)
+			p.SelectedID = &id
+			return nil
+		}
 		i := -1 // Lua counts from 1; nil or 0 is none
 		if n, ok := v.(lua.LNumber); ok && n >= 1 {
 			i = int(n) - 1
@@ -445,4 +454,86 @@ func textAlign(v lua.LValue) (string, error) {
 	default:
 		return "", fmt.Errorf("%q: want start, center or end", s)
 	}
+}
+
+// treeNode reads a ui.tree's items and handlers. An item is a table:
+// its text (first, or text =), id (else its path of texts), detail,
+// icon, color, open, and children (a list, or true for ones not given
+// yet).
+func (a *App) treeNode(n *ui.Node, t *lua.LTable, where string) error {
+	var items func(v lua.LValue, path string) ([]*ui.TreeItem, error)
+	items = func(v lua.LValue, path string) ([]*ui.TreeItem, error) {
+		list, ok := v.(*lua.LTable)
+		if !ok {
+			return nil, nil
+		}
+		var out []*ui.TreeItem
+		for i := 1; i <= list.MaxN(); i++ {
+			it, ok := list.RawGetInt(i).(*lua.LTable)
+			if !ok {
+				if s, ok := list.RawGetInt(i).(lua.LString); ok { // a plain string: a leaf
+					out = append(out, &ui.TreeItem{ID: path + string(s), Text: string(s)})
+					continue
+				}
+				return nil, fmt.Errorf("%s: tree items are tables or strings", where)
+			}
+			ti := &ui.TreeItem{Text: lua.LVAsString(it.RawGetInt(1))}
+			if s, ok := it.RawGetString("text").(lua.LString); ok {
+				ti.Text = string(s)
+			}
+			ti.ID = path + ti.Text
+			if id := it.RawGetString("id"); id != lua.LNil {
+				ti.ID = lua.LVAsString(id)
+			}
+			ti.Detail = lua.LVAsString(it.RawGetString("detail"))
+			ti.Icon = lua.LVAsString(it.RawGetString("icon"))
+			if c := it.RawGetString("color"); c != lua.LNil {
+				col, err := a.color(c)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", where, err)
+				}
+				ti.Color = col
+			}
+			if o, ok := it.RawGetString("open").(lua.LBool); ok {
+				b := bool(o)
+				ti.Open = &b
+			}
+			switch c := it.RawGetString("children").(type) {
+			case lua.LBool:
+				ti.More = bool(c)
+			case *lua.LTable:
+				kids, err := items(c, ti.ID+"/")
+				if err != nil {
+					return nil, err
+				}
+				ti.Children = kids
+				ti.More = len(kids) == 0
+			}
+			out = append(out, ti)
+		}
+		return out, nil
+	}
+	var err error
+	n.TreeItems, err = items(t.RawGetString("items"), "")
+	if err != nil {
+		return err
+	}
+	str := func(name string) func(string) {
+		f, ok := t.RawGetString(name).(*lua.LFunction)
+		if !ok {
+			return nil
+		}
+		return func(id string) {
+			a.call(f, 0, lua.LString(id))
+			a.rerender()
+		}
+	}
+	n.Tree.OnSelect, n.Tree.OnActivate = str("on_select"), str("on_activate")
+	if f, ok := t.RawGetString("on_expand").(*lua.LFunction); ok {
+		n.Tree.OnExpand = func(id string, open bool) {
+			a.call(f, 0, lua.LString(id), lua.LBool(open))
+			a.rerender()
+		}
+	}
+	return nil
 }
