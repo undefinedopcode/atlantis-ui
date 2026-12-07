@@ -6,11 +6,15 @@ package luaui
 //	fs.list(dir)   -- {{name, path, dir, link, size, modified}, ...},
 //	               -- folders first; or nil and why
 //	fs.stat(path)  -- {name, path, dir, link, size, modified}, or nil, why
+//	fs.read(path)  -- the file's text (up to 8 MB; not binary), or nil, why
 //
 // Only under paths named on atlui's command line after the script, or
 // anywhere with --unsafe. modified is seconds since the epoch.
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -132,6 +136,34 @@ func (a *App) fsModule(L *lua.LState) int {
 		L.Push(entry(path, fi))
 		return 1
 	}))
+	m.RawSetString("read", L.NewFunction(func(L *lua.LState) int {
+		path := expandHome(L.CheckString(1))
+		if !a.mayRead(path) {
+			return refuse(L, path)
+		}
+		fi, err := os.Stat(path)
+		if err != nil {
+			return fail(L, err)
+		}
+		if fi.IsDir() {
+			return fail(L, errors.New(path+" is a folder"))
+		}
+		if fi.Size() > maxRead {
+			return fail(L, fmt.Errorf("%s is %d MB; fs.read takes up to %d", path, fi.Size()>>20, maxRead>>20))
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fail(L, err)
+		}
+		if bytes.IndexByte(data[:min(len(data), 8192)], 0) >= 0 {
+			return fail(L, errors.New(path+" is binary"))
+		}
+		L.Push(lua.LString(data))
+		return 1
+	}))
 	L.Push(m)
 	return 1
 }
+
+// maxRead is the most fs.read reads.
+const maxRead = 8 << 20

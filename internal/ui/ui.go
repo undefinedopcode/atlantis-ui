@@ -54,6 +54,8 @@ type Node struct {
 	// points.
 	Items  []string
 	Values []float64
+	// Code is a code view's text.
+	Code *Code
 	// Chart is a chart's or donut's data.
 	Chart *Chart
 	// TreeItems are a tree's items, Tree its callbacks.
@@ -168,6 +170,8 @@ type box struct {
 	picture     *picture   // an image's
 	log         *logCache  // a log's lines'
 	tree        *treeState // a tree's
+	code        *codeCache // a code view's lines'
+	codeLines   *box       // a code view's lines box
 	header      *box       // a table's header grid, or a table row's table's
 }
 
@@ -197,6 +201,9 @@ type Tree struct {
 	Theme         Theme
 	Regular, Bold *text.Font
 	Mono          *text.Font // a log's, and a "mono" label's
+	// Palette is the terminal's colours, for code and charts (nil: the
+	// defaults).
+	Palette *Palette
 
 	w, h  float32
 	cellH int
@@ -212,6 +219,7 @@ type Tree struct {
 	pictures            map[string]*picture
 	logs                map[string]*logCache
 	trees               map[string]*treeState
+	codes               map[string]*codeCache
 	// open is the select whose popup shows (its key); popupFrom the
 	// popup's first box in boxes (0: none).
 	open      string
@@ -229,7 +237,7 @@ type Tree struct {
 // New makes an empty tree with the default theme and the Go fonts.
 func New() *Tree {
 	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), Mono: text.GoMono(),
-		byKey: map[string]*box{}, logs: map[string]*logCache{}, trees: map[string]*treeState{},
+		byKey: map[string]*box{}, logs: map[string]*logCache{}, trees: map[string]*treeState{}, codes: map[string]*codeCache{},
 		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}, lists: map[string]*listState{},
 		pictures: map[string]*picture{}}
 }
@@ -285,6 +293,11 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	for k := range t.inputs {
 		if t.byKey[k] == nil || t.byKey[k].input == nil {
 			delete(t.inputs, k)
+		}
+	}
+	for k := range t.codes {
+		if t.byKey[k] == nil || t.byKey[k].codeLines == nil {
+			delete(t.codes, k)
 		}
 	}
 	for k := range t.trees {
@@ -412,6 +425,9 @@ func (t *Tree) signature(b *box) uint64 {
 			it := r.item
 			fmt.Fprint(h, it.ID, it.Text, it.Detail, it.Icon, or(it.Color, color.RGBA{}), it.branch(), r.depth, st.open[it.ID])
 		}
+	case "codelines":
+		lo, hi := b.code.selection()
+		fmt.Fprint(h, b.code.sum, lo, hi, t.focus == b.parent.key)
 	case "progress", "gauge":
 		fmt.Fprint(h, p.Progress, b.n.Items)
 	case "chart", "donut":
@@ -532,6 +548,9 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		children = t.treeBox(b, n, &s)
 	case "chart":
 		t.chartBox(b, n, &s, size)
+	case "codelines":
+		t.codeBox(b, n, &s, size)
+		parent.codeLines = b
 	case "gauge", "donut":
 		b.face = t.face(&Node{}, size*0.85)
 		s.Size[1] = layout.Length(160)
@@ -562,8 +581,15 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 			}
 			return [2]float32{w, h}
 		}
-	case "log":
-		children = []*Node{{Type: "loglines", Log: n.Log, Props: Props{Size: n.Props.Size}}}
+	case "log", "code":
+		if n.Type == "log" {
+			children = []*Node{{Type: "loglines", Log: n.Log, Props: Props{Size: n.Props.Size}}}
+		} else {
+			children = []*Node{{Type: "codelines", Code: n.Code, Props: Props{Size: n.Props.Size}}}
+			n.Props.Direction = "both"
+			b.focusable = true
+			s.Padding = layout.Edges{Left: 1, Right: 1, Top: 1, Bottom: 1} // inside its border
+		}
 		fallthrough
 	case "scroll":
 		b.scroll = t.scrollFor(key)
@@ -908,6 +934,8 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		t.paintTreeRow(dst, b, in)
 	case "chart":
 		t.paintChart(dst, b)
+	case "codelines":
+		t.paintCode(dst, b)
 	case "gauge":
 		t.paintGauge(dst, b, in)
 	case "donut":
@@ -1073,6 +1101,9 @@ func (t *Tree) setText(b *box, text []rune, cur, anchor int) []image.Rectangle {
 // Selection is the text selected in the focused input, if any.
 func (t *Tree) Selection() string {
 	b := t.byKey[t.focus]
+	if b != nil && b.codeLines != nil {
+		return t.codeText(b)
+	}
 	if b == nil || b.input == nil {
 		return ""
 	}
@@ -1377,6 +1408,9 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			if b.input != nil {
 				t.placeCursor(b, float32(p.X), false)
 			}
+			if b.codeLines != nil {
+				dirty = append(dirty, t.codePress(b, p, false)...)
+			}
 			if b.list != nil {
 				d, sel := t.listPress(b, p)
 				dirty, click = append(dirty, d...), sel
@@ -1393,7 +1427,13 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			t.placeCursor(pb, float32(p.X), true)
 			dirty = append(dirty, t.restate(pb.key)...)
 		}
+		if pb := t.byKey[t.press]; pb != nil && pb.codeLines != nil {
+			dirty = append(dirty, t.codePress(pb, p, true)...)
+		}
 	case kind == input.MouseUp:
+		if pb := t.byKey[t.press]; pb != nil && pb.codeLines != nil && pb.codeLines.code != nil {
+			pb.codeLines.code.pressed = false
+		}
 		if t.press != "" {
 			pressed := t.press
 			t.press = ""

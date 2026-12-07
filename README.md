@@ -66,6 +66,13 @@ are puddle's, in pixels. Nodes:
   percentage), the node's text under it
 - `donut`: `values` with `labels` (or `series`), the node's text in the
   middle, a legend beside it if there's room
+- `code`: text in a monospace font, coloured by `language` (`go`, `lua`,
+  `python`, `js`, `rust`, `c`, `sh`, `json`, `yaml`, `toml`,
+  `markdown`), or by a file `name`'s extension; `language = "diff"`
+  tints a unified diff's lines, numbers both sides and colours the code
+  in it by its files' languages. `numbers`, `first`; scrolls both ways
+  with the gutter kept; a press or drag selects lines, ctrl+c copies
+  them, Esc lets go
 - `log`: lines in a monospace font, `source` a `log.new()` (or a list of
   strings), only those in view drawn: `filter` and `highlight` (any
   case), `marks = {{"ERROR", "red"}, ...}` (a line's colour, from the
@@ -103,12 +110,14 @@ file not there yet), `l:append(...)`, `l:clear()`, `l:count(text)`,
 the command line (`atlui logs.lua /var/log/app.log`, its `arg[1]`).
 `require("fs")` lists folders, read-only: `fs.list(dir)` (folders
 first: `name`, `path`, `dir`, `link`, `size`, `modified`) and
-`fs.stat(path)`, under paths named after the script, or anywhere with
+`fs.stat(path)` and `fs.read(path)` (text up to 8 MB), under paths
+named after the script, or anywhere with
 `--unsafe`. `examples/tree.lua` is a process tree, or, given a folder, a
 file browser.
 
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
-smaller widgets, `examples/charts.lua` the charts.
+smaller widgets, `examples/charts.lua` the charts,
+`examples/code.lua` a code browser with diffs.
 
 `require("atlantis")` reaches the server the pane belongs to
 (`$REX_SERVER`), through its command line: `rex` or `atlantis` from

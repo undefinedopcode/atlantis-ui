@@ -196,6 +196,9 @@ func (t *Tree) widgetKey(b *box, k input.Key) (dirty []image.Rectangle, call fun
 	case input.KeyDown, input.KeyRight:
 		step = 1
 	}
+	if d, ok := t.codeKey(b, k); ok {
+		return d, nil, true
+	}
 	switch b.n.Type {
 	case "tab":
 		if step == 0 || k.Code == input.KeyUp || k.Code == input.KeyDown {
@@ -336,6 +339,8 @@ func (t *Tree) paintWidget(dst *image.RGBA, b *box, in paint.Rect) bool {
 		label = fitText(f, label, in.X1-in.X0-chev-f.Size()*0.5)
 		f.Draw(clipTo(dst, in), in.X0, in.Y0+f.Ascent, label, fg)
 		f.Draw(dst, in.X1-chev, in.Y0+f.Ascent, "▾", th.Dim)
+	case "code":
+		paint.Box{Radius: or(p.Radius, 8), Fill: or(p.BG, th.BG), Border: th.Line, BorderW: 1}.Draw(dst, b.rect)
 	case "popup":
 		paint.Box{Radius: 8, Fill: th.Panel, Border: th.Line, BorderW: 1}.Draw(dst, b.rect)
 	case "option":

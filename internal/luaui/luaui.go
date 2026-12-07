@@ -285,6 +285,7 @@ func (a *App) theme(t *lua.LTable) (err error) {
 func (a *App) applyPalette() {
 	scale := a.tree.Theme.FontScale
 	a.tree.Theme = ui.ThemeFrom(ui.DefaultTheme(), a.palette)
+	a.tree.Palette = &a.palette
 	a.tree.Theme.FontScale = scale
 	if a.scriptTheme != nil {
 		a.theme(a.scriptTheme)

@@ -16,10 +16,10 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code"}
 
 // textTypes take a string as their first item: their text.
-var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "label": true, "button": true, "card": true}
+var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "label": true, "button": true, "card": true}
 
 // node converts what render returned into a ui.Node. A string is a
 // label; nil and false are left out of their parent.
@@ -157,6 +157,17 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 		}
 		n.Children = append(n.Children, c)
 	}
+	if n.Type == "code" {
+		first, _ := t.RawGetString("first").(lua.LNumber)
+		n.Code = &ui.Code{Text: n.Text, Language: lua.LVAsString(t.RawGetString("language")),
+			Numbers: lua.LVAsBool(t.RawGetString("numbers")), First: int(first)}
+		if n.Code.Language == "" {
+			if name, ok := t.RawGetString("name").(lua.LString); ok { // the language from a file name
+				n.Code.Language = ui.LanguageOf(string(name))
+			}
+		}
+		n.Text = ""
+	}
 
 	var err error
 	t.ForEach(func(k, v lua.LValue) {
@@ -181,7 +192,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	switch k {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
-		"series", "labels", "stacked", "unit", "kind", "center":
+		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -430,7 +441,7 @@ func (a *App) color(v lua.LValue) (*color.RGBA, error) {
 			if c := a.palette.ANSI[i]; c != nil {
 				return c, nil
 			}
-			c := ansiDefaults[i]
+			c := ui.ANSIDefaults[i]
 			return &c, nil
 		}
 	}
@@ -439,13 +450,6 @@ func (a *App) color(v lua.LValue) (*color.RGBA, error) {
 }
 
 var ansiNames = []string{"black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"}
-
-var ansiDefaults = [16]color.RGBA{
-	{0x1d, 0x1f, 0x21, 0xff}, {0xe0, 0x6c, 0x75, 0xff}, {0x98, 0xc3, 0x79, 0xff}, {0xe5, 0xc0, 0x7b, 0xff},
-	{0x61, 0xaf, 0xef, 0xff}, {0xc6, 0x78, 0xdd, 0xff}, {0x56, 0xb6, 0xc2, 0xff}, {0xdc, 0xdf, 0xe4, 0xff},
-	{0x5c, 0x63, 0x70, 0xff}, {0xff, 0x7b, 0x86, 0xff}, {0xb1, 0xe0, 0x8f, 0xff}, {0xff, 0xd8, 0x8f, 0xff},
-	{0x7c, 0xc6, 0xff, 0xff}, {0xde, 0x91, 0xf4, 0xff}, {0x6e, 0xd0, 0xdc, 0xff}, {0xff, 0xff, 0xff, 0xff},
-}
 
 func parseHex(s string) (color.RGBA, error) {
 	h, ok := strings.CutPrefix(s, "#")
