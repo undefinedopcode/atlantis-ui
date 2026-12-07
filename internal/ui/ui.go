@@ -151,6 +151,7 @@ type Tree struct {
 	byKey map[string]*box
 
 	hover, press, focus string // keys
+	drag                *drag
 	scrolls             map[string]*scrollState
 	inputs              map[string]*inputState
 	pointer             image.Point
@@ -309,7 +310,7 @@ func (t *Tree) signature(b *box) uint64 {
 		or(p.BG, none), or(p.Border, none), or(p.Color, none), or(p.BorderWidth, f), or(p.Radius, f),
 		p.Size, p.Style, p.NoWrap, p.Primary, b.key == t.hover, b.key == t.press, b.key == t.focus, b.clip)
 	if b.scroll != nil {
-		fmt.Fprint(h, *b.scroll)
+		fmt.Fprint(h, *b.scroll, t.drag != nil && t.drag.key == b.key)
 	}
 	if in := b.input; in != nil {
 		fmt.Fprint(h, string(in.text), in.cursor, in.scrollX, p.Placeholder)
@@ -552,26 +553,110 @@ func (t *Tree) Paint(dst *image.RGBA) {
 	}
 }
 
-// paintScrollbar draws a scroll container's bars, where it has more than
-// shows.
-func (t *Tree) paintScrollbar(dst *image.RGBA, b *box) {
+// bar is one scroll bar: its track and thumb, and how far one pixel of
+// thumb travel scrolls.
+type bar struct {
+	track, thumb paint.Rect
+	perPx        float32
+}
+
+// bars gives a scroll container's bars, where it has more than shows.
+func bars(b *box) (v, h *bar) {
 	st := b.scroll
 	if st.maxY > 0 {
 		view := st.view.Y1 - st.view.Y0
 		thumb := max(view*view/(view+st.maxY), 24)
 		y := st.view.Y0 + (view-thumb)*st.y/st.maxY
-		x := b.rect.X1 - scrollbarW + 2
-		paint.Box{Radius: 3, Fill: t.Theme.Line}.Draw(dst, paint.Rect{X0: x, Y0: st.view.Y0 + 2, X1: x + 6, Y1: st.view.Y1 - 2})
-		paint.Box{Radius: 3, Fill: t.Theme.Dim}.Draw(dst, paint.Rect{X0: x, Y0: y + 2, X1: x + 6, Y1: y + thumb - 2})
+		x := b.rect.X1 - scrollbarW
+		v = &bar{track: paint.Rect{X0: x, Y0: st.view.Y0, X1: b.rect.X1, Y1: st.view.Y1},
+			thumb: paint.Rect{X0: x, Y0: y, X1: b.rect.X1, Y1: y + thumb}, perPx: st.maxY / max(view-thumb, 1)}
 	}
 	if st.maxX > 0 {
 		view := st.view.X1 - st.view.X0
 		thumb := max(view*view/(view+st.maxX), 24)
 		x := st.view.X0 + (view-thumb)*st.x/st.maxX
-		y := b.rect.Y1 - scrollbarW + 2
-		paint.Box{Radius: 3, Fill: t.Theme.Line}.Draw(dst, paint.Rect{X0: st.view.X0 + 2, Y0: y, X1: st.view.X1 - 2, Y1: y + 6})
-		paint.Box{Radius: 3, Fill: t.Theme.Dim}.Draw(dst, paint.Rect{X0: x + 2, Y0: y, X1: x + thumb - 2, Y1: y + 6})
+		y := b.rect.Y1 - scrollbarW
+		h = &bar{track: paint.Rect{X0: st.view.X0, Y0: y, X1: st.view.X1, Y1: b.rect.Y1},
+			thumb: paint.Rect{X0: x, Y0: y, X1: x + thumb, Y1: b.rect.Y1}, perPx: st.maxX / max(view-thumb, 1)}
 	}
+	return v, h
+}
+
+// paintScrollbar draws a scroll container's bars; a dragged thumb is
+// brighter.
+func (t *Tree) paintScrollbar(dst *image.RGBA, b *box) {
+	v, h := bars(b)
+	thumb := t.Theme.Dim
+	if t.drag != nil && t.drag.key == b.key {
+		thumb = mix(t.Theme.Dim, t.Theme.FG, 0.6)
+	}
+	if v != nil {
+		paint.Box{Radius: 3, Fill: t.Theme.Line}.Draw(dst, paint.Rect{X0: v.track.X0 + 2, Y0: v.track.Y0 + 2, X1: v.track.X0 + 8, Y1: v.track.Y1 - 2})
+		paint.Box{Radius: 3, Fill: thumb}.Draw(dst, paint.Rect{X0: v.thumb.X0 + 2, Y0: v.thumb.Y0 + 2, X1: v.thumb.X0 + 8, Y1: v.thumb.Y1 - 2})
+	}
+	if h != nil {
+		paint.Box{Radius: 3, Fill: t.Theme.Line}.Draw(dst, paint.Rect{X0: h.track.X0 + 2, Y0: h.track.Y0 + 2, X1: h.track.X1 - 2, Y1: h.track.Y0 + 8})
+		paint.Box{Radius: 3, Fill: thumb}.Draw(dst, paint.Rect{X0: h.thumb.X0 + 2, Y0: h.thumb.Y0 + 2, X1: h.thumb.X1 - 2, Y1: h.thumb.Y0 + 8})
+	}
+}
+
+// drag is a scroll bar thumb being dragged.
+type drag struct {
+	key      string
+	vertical bool
+	from     float32 // the pointer's position along the bar at the press
+	start    float32 // the scroll offset then
+	perPx    float32
+}
+
+// barAt starts a drag if p is on a scroll bar: on the thumb it follows
+// the pointer from there; elsewhere on the track it first centres the
+// thumb under the pointer.
+func (t *Tree) barAt(p image.Point) (*drag, []image.Rectangle) {
+	pt := paint.Rect{X0: float32(p.X), Y0: float32(p.Y)}
+	for i := len(t.boxes) - 1; i >= 0; i-- {
+		b := t.boxes[i]
+		if b.scroll == nil || !intersect(b.rect, b.clip).Contains(p) {
+			continue
+		}
+		v, h := bars(b)
+		for _, br := range []*bar{v, h} {
+			if br == nil || !br.track.Contains(p) {
+				continue
+			}
+			vertical := br == v
+			along, mid, cur := pt.X0, (br.thumb.X0+br.thumb.X1)/2, &b.scroll.x
+			if vertical {
+				along, mid, cur = pt.Y0, (br.thumb.Y0+br.thumb.Y1)/2, &b.scroll.y
+			}
+			var dirty []image.Rectangle
+			if !br.thumb.Contains(p) {
+				d := (along - mid) * br.perPx
+				if vertical {
+					dirty = t.scrollBy(b, 0, d)
+				} else {
+					dirty = t.scrollBy(b, d, 0)
+				}
+			}
+			return &drag{key: b.key, vertical: vertical, from: along, start: *cur, perPx: br.perPx}, dirty
+		}
+		return nil, nil
+	}
+	return nil, nil
+}
+
+// dragTo moves a dragged thumb to follow the pointer.
+func (t *Tree) dragTo(p image.Point) []image.Rectangle {
+	d := t.drag
+	b := t.byKey[d.key]
+	if b == nil || b.scroll == nil {
+		t.drag = nil
+		return nil
+	}
+	if d.vertical {
+		return t.scrollBy(b, 0, d.start+(float32(p.Y)-d.from)*d.perPx-b.scroll.y)
+	}
+	return t.scrollBy(b, d.start+(float32(p.X)-d.from)*d.perPx-b.scroll.x, 0)
 }
 
 func or[T any](p *T, def T) T {
@@ -945,6 +1030,22 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			dx = step
 		}
 		return t.scrollBy(t.scrollAt(p, dx, dy), dx, dy), nil
+	}
+	if t.drag != nil {
+		switch kind {
+		case input.MouseDrag:
+			return t.dragTo(p), nil
+		case input.MouseUp:
+			key := t.drag.key
+			t.drag = nil
+			return t.restate(key), nil
+		}
+	}
+	if kind == input.MouseDown && button == input.ButtonLeft {
+		if d, dirty := t.barAt(p); d != nil {
+			t.drag = d
+			return append(dirty, t.restate(d.key)...), nil
+		}
 	}
 	b := t.hit(p)
 	key := ""

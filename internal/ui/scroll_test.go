@@ -123,3 +123,49 @@ func TestFollowAndReveal(t *testing.T) {
 		t.Fatalf("focused %v isn't in the view %v", end, v)
 	}
 }
+
+func TestScrollbarDrag(t *testing.T) {
+	tr := tree()
+	tr.Set(list(60, false))
+	b := tr.byKey["#s"]
+	v, _ := bars(b)
+	if v == nil {
+		t.Fatal("no bar")
+	}
+	x := int(v.thumb.X0+v.thumb.X1) / 2
+	y := int(v.thumb.Y0) + 5
+	if d, _ := tr.Pointer(input.MouseDown, input.ButtonLeft, image.Pt(x, y)); len(d) == 0 || tr.drag == nil {
+		t.Fatal("pressing the thumb didn't start a drag")
+	}
+	if b.scroll.y != 0 {
+		t.Fatalf("pressing the thumb scrolled to %v", b.scroll.y)
+	}
+	tr.Pointer(input.MouseDrag, input.ButtonLeft, image.Pt(x, y+50))
+	want := 50 * v.perPx
+	if got := b.scroll.y; got < want-1 || got > want+1 {
+		t.Fatalf("dragged 50px: scrolled %v, want %v", got, want)
+	}
+	// Past the end: clamped.
+	tr.Pointer(input.MouseDrag, input.ButtonLeft, image.Pt(x, 5000))
+	if b.scroll.y != b.scroll.maxY {
+		t.Fatalf("%v of %v", b.scroll.y, b.scroll.maxY)
+	}
+	_, click := tr.Pointer(input.MouseUp, input.ButtonLeft, image.Pt(x, 5000))
+	if tr.drag != nil || click != nil {
+		t.Fatal("the drag didn't end cleanly")
+	}
+	// A press on the track below the thumb centres the thumb there.
+	tr.scrollBy(b, 0, -b.scroll.maxY)
+	v, _ = bars(b)
+	target := int(v.track.Y1) - 40
+	tr.Pointer(input.MouseDown, input.ButtonLeft, image.Pt(x, target))
+	v, _ = bars(b)
+	if mid := (v.thumb.Y0 + v.thumb.Y1) / 2; mid < float32(target)-1 || mid > float32(target)+1 {
+		t.Fatalf("thumb centre %v, want %v", mid, target)
+	}
+	tr.Pointer(input.MouseUp, input.ButtonLeft, image.Pt(x, target))
+	// Elsewhere in the list, the press is the content's.
+	if d, _ := tr.barAt(image.Pt(int(b.rect.X0)+20, int(b.rect.Y0)+20)); d != nil {
+		t.Fatal("a drag from the content")
+	}
+}
