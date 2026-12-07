@@ -50,8 +50,9 @@ type Options struct {
 
 // colourQueries ask for the terminal's foreground, background and 16
 // colours; the replies come to the app as input.OSC events. They're asked
-// again when the terminal says its colours turned light or dark, and when
-// the pane gets focus (they may have changed without turning).
+// again when the terminal reports a colour-scheme change (atlantis: any
+// change; Ghostty, kitty: a turn between light and dark), and when the
+// pane gets focus, for changes not reported.
 var colourQueries = func() string {
 	s := "\x1b]10;?\x1b\\\x1b]11;?\x1b\\"
 	for i := range 16 {

@@ -83,8 +83,9 @@ ui.run{ state = state, render = render }
 - `ui.timer(ms, fn)` and `ui.every(ms, fn)` for refreshes.
 - `ui.theme` comes from the terminal's palette (OSC 4/10/11 queries) and
   can be overridden. The queries go again on a colour-scheme report
-  (mode 2031, when the colours turn light or dark) and on focus-in (for
-  changes that don't turn), and a reply that changes nothing redraws
+  (mode 2031: from atlantis on any change, from Ghostty and kitty when
+  the colours turn light or dark) and on focus-in (for changes other
+  terminals don't report), and a reply that changes nothing redraws
   nothing.
 - `atlantis` module: list sessions, split, send, capture, events. With
   it, a UI can drive the multiplexer it runs in. It runs the `atlantis`
