@@ -1,7 +1,8 @@
 // Package text draws text on the CPU: OpenType fonts rasterized with
 // x/image's opentype, glyphs cached at four horizontal subpixel
 // positions, kerning, and word wrapping. There is no shaping (no
-// ligatures, no complex scripts) and no font fallback yet.
+// ligatures, no complex scripts). A rune the font lacks is drawn from a
+// fallback font that has it (see Fallback), or as U+FFFD.
 //
 // Light text on dark backgrounds is thickened a little, as zeropoint does,
 // since blending in sRGB thins it.
@@ -15,6 +16,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -25,6 +27,7 @@ import (
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -45,12 +48,26 @@ func Parse(data []byte) (*Font, error) {
 }
 
 // Load reads a font file.
-func Load(path string) (*Font, error) {
+func Load(path string) (*Font, error) { return LoadIndex(path, 0) }
+
+// LoadIndex reads a font file, taking font i of a collection (.ttc).
+func LoadIndex(path string, i int) (*Font, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return Parse(data)
+	if !bytes.HasPrefix(data, []byte("ttcf")) {
+		return Parse(data)
+	}
+	c, err := opentype.ParseCollection(data)
+	if err != nil {
+		return nil, err
+	}
+	f, err := c.Font(i)
+	if err != nil {
+		return nil, err
+	}
+	return &Font{otf: f, faces: map[float32]*Face{}}, nil
 }
 
 func builtin(data []byte) func() *Font {
@@ -73,15 +90,25 @@ var (
 // Match finds a system font by fontconfig pattern ("sans-serif",
 // "monospace:bold", "Inter"), with fc-match.
 func Match(pattern string) (*Font, error) {
-	out, err := exec.Command("fc-match", "-f", "%{file}", pattern).Output()
+	path, i, err := fcMatch(pattern)
 	if err != nil {
-		return nil, fmt.Errorf("text: fc-match %s: %w", pattern, err)
+		return nil, err
 	}
-	path := string(bytes.TrimSpace(out))
+	return LoadIndex(path, i)
+}
+
+// fcMatch gives the file and collection index fontconfig picks.
+func fcMatch(pattern string) (string, int, error) {
+	out, err := exec.Command("fc-match", "-f", "%{index}:%{file}", pattern).Output()
+	if err != nil {
+		return "", 0, fmt.Errorf("text: fc-match %s: %w", pattern, err)
+	}
+	idx, path, _ := strings.Cut(string(bytes.TrimSpace(out)), ":")
 	if path == "" {
-		return nil, fmt.Errorf("text: no font matches %q", pattern)
+		return "", 0, fmt.Errorf("text: no font matches %q", pattern)
 	}
-	return Load(path)
+	i, _ := strconv.Atoi(idx)
+	return path, i, nil
 }
 
 // Face is a font at a size in pixels. It isn't safe for concurrent use.
@@ -134,13 +161,28 @@ func (f *Face) glyph(r rune, sub uint8) *glyph {
 	if g, ok := f.glyphs[k]; ok {
 		return g
 	}
+	g, ok := f.render(r, sub)
+	if !ok && r != unicode.ReplacementChar {
+		if fb := Fallback(r); fb != nil {
+			g, ok = fb.Face(f.size).render(r, sub)
+		}
+		if !ok {
+			g2 := *f.glyph(unicode.ReplacementChar, sub)
+			g = &g2
+		}
+	}
+	f.glyphs[k] = g
+	return g
+}
+
+// render rasterizes r from this face's own font: ok is false if the font
+// hasn't got it.
+func (f *Face) render(r rune, sub uint8) (*glyph, bool) {
 	g := &glyph{}
 	dot := fixed.Point26_6{X: fixed.Int26_6(sub) * 16}
 	dr, mask, mp, adv, ok := f.face.Glyph(dot, r)
-	if !ok && r != unicode.ReplacementChar {
-		g2 := *f.glyph(unicode.ReplacementChar, sub)
-		f.glyphs[k] = &g2
-		return &g2
+	if !ok || (dr.Empty() && adv == 0 && !unicode.IsSpace(r)) {
+		return nil, false
 	}
 	g.adv = adv
 	if ok && !dr.Empty() {
@@ -153,8 +195,73 @@ func (f *Face) glyph(r rune, sub uint8) *glyph {
 		}
 		g.mask, g.at = m, dr.Min
 	}
-	f.glyphs[k] = g
-	return g
+	return g, true
+}
+
+// Has reports whether the font has a glyph for r.
+func (f *Font) Has(r rune) bool {
+	var buf sfnt.Buffer
+	i, err := f.otf.GlyphIndex(&buf, r)
+	return err == nil && i != 0
+}
+
+// Fallback finds a font for a rune a face's font lacks, or nil. The
+// default tries the fallback fonts found so far, then asks fontconfig
+// once per rune; set it to change that (nil-returning to turn it off).
+var Fallback = SystemFallback
+
+var fallback struct {
+	sync.Mutex
+	byRune map[rune]*Font
+	byPath map[string]*Font
+	order  []*Font
+	broken bool // no fc-match
+}
+
+// SystemFallback is the default Fallback.
+func SystemFallback(r rune) *Font {
+	fb := &fallback
+	fb.Lock()
+	defer fb.Unlock()
+	if f, ok := fb.byRune[r]; ok {
+		return f
+	}
+	if fb.byRune == nil {
+		fb.byRune, fb.byPath = map[rune]*Font{}, map[string]*Font{}
+	}
+	var found *Font
+	for _, f := range fb.order {
+		if f.Has(r) {
+			found = f
+			break
+		}
+	}
+	if found == nil && !fb.broken {
+		file, i, err := fcMatch(fmt.Sprintf("sans-serif:charset=%x", r))
+		if err != nil {
+			fb.broken = true
+		}
+		path := fmt.Sprintf("%s:%d", file, i)
+		if f, ok := fb.byPath[path]; ok {
+			if f != nil && f.Has(r) {
+				found = f
+			}
+		} else if file != "" {
+			f, err := LoadIndex(file, i)
+			if err != nil {
+				f = nil // a format we can't read (a colour bitmap font, say)
+			}
+			fb.byPath[path] = f
+			if f != nil {
+				fb.order = append(fb.order, f)
+				if f.Has(r) {
+					found = f
+				}
+			}
+		}
+	}
+	fb.byRune[r] = found
+	return found
 }
 
 // Advance is how far s moves the pen.

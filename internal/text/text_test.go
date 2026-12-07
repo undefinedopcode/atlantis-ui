@@ -111,3 +111,30 @@ func TestLightTextIsThickened(t *testing.T) {
 		t.Fatalf("white %v, black %v at half coverage", white[128], black[128])
 	}
 }
+
+func TestFallback(t *testing.T) {
+	if _, _, err := fcMatch("sans-serif"); err != nil {
+		t.Skip("no fontconfig")
+	}
+	f := GoRegular().Face(20)
+	if GoRegular().Has('✓') {
+		t.Skip("the Go font has ✓ now")
+	}
+	fffd := f.glyph(0xfffd, 0)
+	for _, r := range []rune{'✓', '中'} {
+		if fb := Fallback(r); fb == nil {
+			t.Logf("no font here has %c", r)
+			continue
+		}
+		if g := f.glyph(r, 0); g.mask == nil || g.mask == fffd.mask || g.adv == 0 {
+			t.Errorf("%c drew as the replacement", r)
+		}
+	}
+	// Off: the replacement glyph.
+	defer func(old func(rune) *Font) { Fallback = old }(Fallback)
+	Fallback = func(rune) *Font { return nil }
+	g := GoRegular().Face(21).glyph('✓', 0)
+	if g.adv != GoRegular().Face(21).glyph(0xfffd, 0).adv {
+		t.Error("no fallback, yet not the replacement")
+	}
+}

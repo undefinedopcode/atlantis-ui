@@ -21,7 +21,7 @@ end
 local function row(i, item)
   return ui.row{id = "row" .. i, gap = 10, align = "center", padding = {6, 10}, radius = 8,
     bg = i % 2 == 0 and "panel" or nil,
-    ui.button{item.done and "×" or " ", id = "done" .. i, primary = item.done, width = 34,
+    ui.button{item.done and "✓" or " ", id = "done" .. i, primary = item.done, width = 34,
       on_click = function() item.done = not item.done end},
     ui.label{item.text, grow = 1, style = item.done and "dim" or nil},
     ui.button{"Remove", id = "rm" .. i, on_click = function() table.remove(items, i) end},
