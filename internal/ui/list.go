@@ -9,10 +9,13 @@ package ui
 // applied when it changes it, and the list keeps its own otherwise.
 //
 // A table is a header row over a list of grid rows, all with the same
-// column tracks (Props.Columns; equal ones by default).
+// column tracks (Props.Columns; equal ones by default). Aligns place each
+// column's text; with OnSort, a click on a header gives its column, and
+// Sort and Descending mark the header the rows are sorted by.
 
 import (
 	"image"
+	"strconv"
 	"time"
 
 	"github.com/undefinedopcode/atlantis-graphics/internal/input"
@@ -66,10 +69,18 @@ func tableNodes(n *Node) []*Node {
 	for _, r := range append([][]string{n.Header}, n.Rows...) {
 		cols = max(cols, len(r))
 	}
-	tracks := n.Props.Columns
+	tracks := append([]layout.Track(nil), n.Props.Columns...)
 	if len(tracks) == 0 {
 		for range cols {
 			tracks = append(tracks, layout.Track{Kind: layout.TrackFr, Value: 1})
+		}
+	}
+	// Each row is its own grid: an fr column's least is 0 (minmax(0, fr)),
+	// not its widest text, so every row's columns line up, and a long
+	// cell is cut short.
+	for i, tr := range tracks {
+		if tr.Kind == layout.TrackFr && !tr.HasMax {
+			tracks[i] = layout.Track{Kind: layout.TrackLength, HasMax: true, MaxKind: layout.TrackFr, MaxValue: tr.Value}
 		}
 	}
 	gap := &[2]float32{12, 0}
@@ -81,25 +92,55 @@ func tableNodes(n *Node) []*Node {
 			if i < len(cells) {
 				s = cells[i]
 			}
-			g.Children = append(g.Children, &Node{Type: "label", Text: s, Props: Props{NoWrap: true, Style: style}})
+			align := ""
+			if i < len(n.Props.Aligns) {
+				align = n.Props.Aligns[i]
+			}
+			g.Children = append(g.Children, &Node{Type: "label", Text: s, Props: Props{NoWrap: true, Style: style, TextAlign: align}})
 		}
 		return g
 	}
 	var out []*Node
-	if len(n.Header) > 0 {
-		h := row(n.Header, "bold")
-		h.Props.BG = nil
-		out = append(out, h)
+	// The header, which also gives the rows their columns; without one,
+	// a grid of no height does.
+	h := row(n.Header, "bold")
+	if len(n.Header) == 0 {
+		h.Props.Height, h.Props.Padding = layout.Length(0), &layout.Edges{Left: pad.Left, Right: pad.Right}
+		for _, c := range h.Children {
+			c.Props.Height = layout.Length(0)
+		}
 	}
+	for i, c := range h.Children {
+		if len(n.Header) == 0 {
+			break
+		}
+		if s := n.Props.Sort; s != nil && *s == i {
+			arrow := "▲"
+			if n.Props.Descending {
+				arrow = "▼"
+			}
+			if c.Props.TextAlign == "end" {
+				c.Text = arrow + " " + c.Text
+			} else {
+				c.Text += " " + arrow
+			}
+		}
+		if f := n.OnSort; f != nil {
+			c.OnClick = func() { f(i) }
+			if n.ID != "" {
+				c.ID = n.ID + ".sort" + strconv.Itoa(i)
+			}
+		}
+	}
+	out = append(out, h)
 	list := &Node{Type: "list", Props: Props{Selected: n.Props.Selected, Grow: n.Props.Grow},
 		OnSelect: n.OnSelect, OnActivate: n.OnActivate}
 	if n.ID != "" {
 		list.ID = n.ID + ".rows"
 	}
 	for _, r := range n.Rows {
-		g := row(r, "")
-		g.Props.Padding = &layout.Edges{Left: 10, Right: 10, Top: 6, Bottom: 6}
-		list.Children = append(list.Children, g)
+		list.Children = append(list.Children, &Node{Type: "tablerow", Cells: r,
+			Props: Props{Aligns: n.Props.Aligns, Padding: &layout.Edges{Top: 6, Bottom: 6}}})
 	}
 	out = append(out, list)
 	return out
@@ -237,4 +278,43 @@ func (t *Tree) Selected(id string) int {
 		}
 	}
 	return -1
+}
+
+// columns are where a table row's cells go: its header's cells' left
+// and right edges.
+func (b *box) columns() [][2]float32 {
+	h := b.header
+	if h == nil {
+		return nil
+	}
+	cols := make([][2]float32, len(h.ln.Children))
+	for i, c := range h.ln.Children {
+		x := h.rect.X0 + c.Layout.X
+		cols[i] = [2]float32{x, x + c.Layout.W}
+	}
+	return cols
+}
+
+// paintRow draws a table row's cells in its columns, each cut short to
+// fit and placed as its column's alignment says.
+func (t *Tree) paintRow(dst *image.RGBA, b *box, in paint.Rect) {
+	cols := b.columns()
+	for i, s := range b.n.Cells {
+		if i >= len(cols) || s == "" {
+			continue
+		}
+		x0, x1 := cols[i][0], cols[i][1]
+		s = fitText(b.face, s, x1-x0)
+		x := x0
+		if i < len(b.n.Props.Aligns) {
+			switch b.n.Props.Aligns[i] {
+			case "end":
+				x = x1 - b.face.Advance(s)
+			case "center":
+				x = (x0 + x1 - b.face.Advance(s)) / 2
+			}
+		}
+		cell := paint.Rect{X0: x0, Y0: b.rect.Y0, X1: x1, Y1: b.rect.Y1}
+		b.face.Draw(clipTo(dst, cell), x, in.Y0+b.face.Ascent, s, t.Theme.FG)
+	}
 }

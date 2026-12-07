@@ -27,14 +27,19 @@ bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 and sent. Tab moves focus, Enter clicks, ctrl+c quits. Layout fields
 are puddle's, in pixels. Nodes:
 
-- `column`, `row`, `grid`, `box`, `card`, `spacer`, `label`, `button`
+- `column`, `row`, `grid`, `box`, `card`, `spacer`, `label`, `button`;
+  a `nowrap` label too long for its box ends in "…", and `text_align`
+  (`start`, `center`, `end`) places its text
 - `scroll`: wheel, a draggable bar, PageUp/PageDown/Home/End, `follow`
 - `input`: `value`, `placeholder`, `on_change`, `on_submit`; Shift or a
   drag selects, ctrl+c copies a selection (OSC 52), ctrl+x cuts it
 - `list`: items to select (click, arrows, Page and Home/End keys) and
   activate (Enter, double click): `selected`, `on_select`, `on_activate`
-- `table`: `header = {...}`, `rows = {{...}}`, `columns` tracks, and a
-  list's selection
+- `table`: `header = {...}`, `rows = {{...}}`, `columns` tracks,
+  `aligns` (each column's `text_align`), and a list's selection. With
+  `on_sort`, a click on a header gives its column; `sort` and
+  `descending` mark it. Rows are one line each, and stay quick in the
+  thousands
 - `image`: `src` (PNG, JPEG, GIF, WebP, beside the script), `fit`
   (`contain`, `cover`, `fill`)
 
@@ -49,6 +54,14 @@ that has them (fontconfig).
 
 Scripts get Lua 5.1 without `io` and with `os` cut to time and date;
 `--unsafe` opens both. `print` goes to `--log FILE`.
+
+`require("proc")` reads the machine's processes and totals (Linux's
+`/proc`), as `ps` and `top` do: `proc.list()` (`pid`, `ppid`, `name`,
+`command`, `user`, `state`, `threads`, `memory` in bytes, `cpu` in % of
+one CPU since the last call, `started`), `proc.system()` (`cpus`, `cpu`,
+`memory`, `swap`, `load`, `uptime`), and, with `--unsafe` only,
+`proc.signal(pid, "TERM")`. `examples/processes.lua` is a process
+monitor.
 
 `require("atlantis")` reaches the server the pane belongs to
 (`$REX_SERVER`), through its command line: `rex` or `atlantis` from

@@ -60,6 +60,9 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 	if f, ok := t.RawGetString("on_activate").(*lua.LFunction); ok {
 		n.OnActivate = a.indexCallback(f)
 	}
+	if f, ok := t.RawGetString("on_sort").(*lua.LFunction); ok {
+		n.OnSort = a.indexCallback(f)
+	}
 	if n.Type == "table" {
 		n.Header = cells(t.RawGetString("header"))
 		if rows, ok := t.RawGetString("rows").(*lua.LTable); ok {
@@ -114,7 +117,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	num := func() float32 { f, _ := v.(lua.LNumber); return float32(f) }
 	fp := func() *float32 { f := num(); return &f }
 	switch k {
-	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "children":
+	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -177,6 +180,23 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		p.Style = lua.LVAsString(v)
 	case "nowrap":
 		p.NoWrap = lua.LVAsBool(v)
+	case "text_align":
+		p.TextAlign, err = textAlign(v)
+	case "aligns":
+		for _, s := range cells(v) {
+			a, e := textAlign(lua.LString(s))
+			if e != nil {
+				return e
+			}
+			p.Aligns = append(p.Aligns, a)
+		}
+	case "sort":
+		if n, ok := v.(lua.LNumber); ok && n >= 1 {
+			i := int(n) - 1 // Lua counts from 1
+			p.Sort = &i
+		}
+	case "descending":
+		p.Descending = lua.LVAsBool(v)
 	case "primary":
 		p.Primary = lua.LVAsBool(v)
 	case "direction":
@@ -344,4 +364,13 @@ func parseHex(s string) (color.RGBA, error) {
 		return color.RGBA{}, fmt.Errorf("%q isn't a colour (#rgb, #rrggbb, #rrggbbaa or a theme colour)", s)
 	}
 	return color.RGBA{uint8(v >> 24), uint8(v >> 16), uint8(v >> 8), uint8(v)}, nil
+}
+
+func textAlign(v lua.LValue) (string, error) {
+	switch s := lua.LVAsString(v); s {
+	case "start", "center", "end":
+		return s, nil
+	default:
+		return "", fmt.Errorf("%q: want start, center or end", s)
+	}
 }

@@ -106,6 +106,7 @@ func Load(path string, o Options) (*App, error) {
 	pkg := L.GetGlobal("package").(*lua.LTable)
 	pkg.RawSetString("path", lua.LString(filepath.Join(dir, "?.lua")+";"+filepath.Join(dir, "?", "init.lua")))
 	L.PreloadModule("ui", a.module)
+	L.PreloadModule("proc", a.procModule)
 	if !o.NoAtlantis {
 		L.PreloadModule("atlantis", a.atlantisModule)
 	}

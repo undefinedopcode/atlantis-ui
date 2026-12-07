@@ -129,32 +129,78 @@ func TestTable(t *testing.T) {
 	tr.Set(&Node{Type: "column", Children: []*Node{{Type: "table", ID: "t",
 		Header: []string{"Name", "Size"},
 		Rows:   [][]string{{"a.txt", "1 KB"}, {"b.txt", "20 KB"}, {"only one"}},
-		Props:  Props{Selected: &sel, Columns: []layout.Track{{Kind: layout.TrackFr, Value: 2}, {Kind: layout.TrackLength, Value: 80}}},
+		Props: Props{Selected: &sel, Aligns: []string{"start", "end"},
+			Columns: []layout.Track{{Kind: layout.TrackFr, Value: 2}, {Kind: layout.TrackLength, Value: 80}}},
 	}}})
 	if tr.Selected("t") != 1 {
 		t.Fatalf("%d", tr.Selected("t"))
 	}
-	var head, size, cell *box
+	var head *box
+	var rows []*box
 	for _, b := range tr.boxes {
-		switch b.n.Text {
-		case "Size":
+		switch {
+		case b.n.Text == "Size":
 			head = b
-		case "20 KB":
-			size = b
-		case "only one":
-			cell = b
+		case b.n.Type == "tablerow":
+			rows = append(rows, b)
 		}
 	}
-	if head == nil || size == nil || cell == nil {
-		t.Fatal("cells missing")
+	if head == nil || len(rows) != 3 {
+		t.Fatalf("header %v, %d rows", head, len(rows))
 	}
-	if head.rect.X0 != size.rect.X0 {
-		t.Fatalf("the header's column starts at %v, the rows' at %v", head.rect.X0, size.rect.X0)
+	cols := rows[1].columns()
+	if len(cols) != 2 || cols[1][0] != head.rect.X0 || cols[1][1] != head.rect.X1 {
+		t.Fatalf("the rows' columns %v, the header's second %v", cols, head.rect)
 	}
-	if size.rect.X1-size.rect.X0 > 80 {
-		t.Fatalf("an 80px column is %v", size.rect)
+	if cols[1][1]-cols[1][0] > 80 {
+		t.Fatalf("an 80px column is %v", cols[1])
 	}
-	if len(cell.parent.n.Children) != 2 {
-		t.Fatal("a short row isn't padded to the columns")
+	img := image.NewRGBA(image.Rect(0, 0, int(tr.w), int(tr.h)))
+	tr.Paint(img)
+	inked := func(r *box, x0, x1 float32) bool { // any text drawn in x0..x1 of row r
+		for y := int(r.rect.Y0); y < int(r.rect.Y1); y++ {
+			for x := int(x0); x < int(x1); x++ {
+				if c := img.RGBAAt(x, y); c.R > 150 && c.G > 150 && c.B > 150 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	// "1 KB" is at the end of its column, and the short row has its one cell.
+	mid := (cols[1][0] + cols[1][1]) / 2
+	if !inked(rows[0], mid, cols[1][1]) || inked(rows[0], cols[1][0], cols[1][0]+15) {
+		t.Fatal("an end-aligned cell isn't at its column's end")
+	}
+	if !inked(rows[2], cols[0][0], cols[0][1]) || inked(rows[2], cols[1][0], cols[1][1]) {
+		t.Fatal("the short row")
+	}
+}
+
+func TestTableSort(t *testing.T) {
+	tr := tree()
+	sorted := -1
+	col := 1
+	tr.Set(&Node{Type: "column", Children: []*Node{{Type: "table", ID: "t",
+		Header: []string{"Name", "Size"}, Rows: [][]string{{"a", "1"}},
+		Props:  Props{Sort: &col, Descending: true, Aligns: []string{"start", "end"}},
+		OnSort: func(c int) { sorted = c },
+	}}})
+	name, size := tr.Find("t.sort0"), tr.Find("t.sort1")
+	if name == nil || size == nil || name.Text != "Name" || size.Text != "▼ Size" {
+		t.Fatalf("headers %v %v", name, size)
+	}
+	b := tr.byKey["#t.sort0"]
+	pt := image.Pt(int(b.rect.X0)+3, int(b.rect.Y0)+3)
+	_, c := tr.Pointer(input.MouseDown, input.ButtonLeft, pt)
+	if _, up := tr.Pointer(input.MouseUp, input.ButtonLeft, pt); c == nil {
+		c = up
+	}
+	if c == nil {
+		t.Fatal("a header isn't clickable")
+	}
+	c()
+	if sorted != 0 {
+		t.Fatalf("sorted by %d", sorted)
 	}
 }

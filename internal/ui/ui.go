@@ -42,9 +42,12 @@ type Node struct {
 	// OnSelect and OnActivate are a list's or table's: an item became
 	// the selection; an item was double-clicked, or Enter pressed on it.
 	OnSelect, OnActivate func(int)
-	// Header and Rows are a table's cells.
+	// OnSort makes a table's headers clickable: a header was clicked.
+	OnSort func(column int)
+	// Header and Rows are a table's cells; Cells a table row's.
 	Header []string
 	Rows   [][]string
+	Cells  []string
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -68,9 +71,12 @@ type Props struct {
 	// Size is the font size in pixels (0: the theme's).
 	Size float32
 	// Style is a label's: normal, dim, bold, accent or warning.
-	Style   string
-	NoWrap  bool
-	Primary bool
+	Style  string
+	NoWrap bool
+	// TextAlign places a nowrap label's text: start (the default),
+	// center or end.
+	TextAlign string
+	Primary   bool
 	// Direction is a scroll container's: vertical (the default),
 	// horizontal or both. Follow keeps it at the end as content grows,
 	// while it is there.
@@ -87,6 +93,12 @@ type Props struct {
 	// Selected is a list's or table's selected item, counting from 0
 	// (nil: the list keeps its own; -1: none).
 	Selected *int
+	// Aligns are a table's columns' TextAlign. Sort is the column a
+	// table's rows are sorted by (from 0; nil: none), shown by its
+	// header, Descending which way.
+	Aligns     []string
+	Sort       *int
+	Descending bool
 }
 
 // Theme is the UI's colours, and its font size relative to the
@@ -134,6 +146,7 @@ type box struct {
 	owner       *box       // an item's list
 	item        int        // an item's place in its list
 	picture     *picture   // an image's
+	header      *box       // a table's header grid, or a table row's table's
 }
 
 // inputState is an input's text and cursor, kept by key.
@@ -329,12 +342,15 @@ func (t *Tree) signature(b *box) uint64 {
 	f := float32(-1)
 	fmt.Fprint(h, b.n.Type, "\x00", b.n.Text, "\x00", b.rect,
 		or(p.BG, none), or(p.Border, none), or(p.Color, none), or(p.BorderWidth, f), or(p.Radius, f),
-		p.Size, p.Style, p.NoWrap, p.Primary, b.key == t.hover, b.key == t.press, b.key == t.focus, b.clip)
+		p.Size, p.Style, p.NoWrap, p.TextAlign, p.Primary, b.clickable, b.key == t.hover, b.key == t.press, b.key == t.focus, b.clip)
 	if b.scroll != nil {
 		fmt.Fprint(h, *b.scroll, t.drag != nil && t.drag.key == b.key)
 	}
 	if b.owner != nil {
 		fmt.Fprint(h, b.selected(), t.focus == b.owner.key)
+	}
+	if b.n.Type == "tablerow" {
+		fmt.Fprint(h, b.n.Cells, p.Aligns, b.columns())
 	}
 	if b.picture != nil {
 		fmt.Fprint(h, p.Src, p.Fit, b.picture.mod)
@@ -352,6 +368,9 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	}
 	b := &box{n: n, key: key, parent: parent, clickable: n.OnClick != nil}
 	b.focusable = b.clickable
+	if parent != nil && parent.n.Type == "table" && parent.header == nil {
+		parent.header = b // its first child: the columns
+	}
 	if t.byKey[key] != nil {
 		key += "@" + path // a repeated id: known by its place too
 		b.key = key
@@ -433,6 +452,21 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		s.Direction = layout.Column
 		s.Grow = 1
 		children = tableNodes(n)
+	case "tablerow":
+		// One box of one line, its cells drawn in the header's columns
+		// (list.go): a table's rows lay out as fast as plain boxes.
+		b.face = t.face(n, size)
+		if parent != nil && parent.parent != nil {
+			b.header = parent.parent.header
+		}
+		h := b.face.LineHeight
+		ln.Measure = func(known [2]float32, _ [2]layout.AvailableSpace) [2]float32 {
+			w := known[0]
+			if w != w {
+				w = 0
+			}
+			return [2]float32{w, h}
+		}
 	case "scroll":
 		b.scroll = t.scrollFor(key)
 		s.Direction = layout.Column
@@ -743,14 +777,27 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 			fg = th.Warning
 		}
 		fg = or(p.Color, fg)
+		if b.clickable && hover {
+			fg = th.Accent
+		}
 		t.paintPlain(dst, b)
 		if p.NoWrap {
-			b.face.Draw(clipTo(dst, b.rect), in.X0, in.Y0+b.face.Ascent, n.Text, fg)
+			s := fitText(b.face, n.Text, in.X1-in.X0)
+			x := in.X0
+			switch p.TextAlign {
+			case "end":
+				x = in.X1 - b.face.Advance(s)
+			case "center":
+				x = (in.X0 + in.X1 - b.face.Advance(s)) / 2
+			}
+			b.face.Draw(clipTo(dst, b.rect), x, in.Y0+b.face.Ascent, s, fg)
 		} else {
 			b.face.DrawBox(dst, in.X0, in.Y0, in.X1, b.rect.Y1, n.Text, fg)
 		}
 	case "image":
 		t.paintImage(dst, b)
+	case "tablerow":
+		t.paintRow(dst, b, in)
 	case "input":
 		st := b.input
 		focused := b.key == t.focus
@@ -976,6 +1023,30 @@ func (t *Tree) placeCursor(b *box, x float32, extend bool) {
 		st.anchor = best
 	}
 	t.keepCursorShown(b)
+}
+
+// fitText is s, or as much of it as fits in w with "…" after.
+func fitText(f *text.Face, s string, w float32) string {
+	if f.Advance(s) <= w+1 { // a label sized to its text, give or take rounding
+		return s
+	}
+	if w <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	lo, hi := 0, len(r) // the most runes that fit with the ellipsis: lo
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if f.Advance(string(r[:mid])+"…") <= w {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	if lo == 0 {
+		return ""
+	}
+	return strings.TrimRight(string(r[:lo]), " ") + "…"
 }
 
 // paintPlain draws a container's background and border, if it has any.
