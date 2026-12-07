@@ -25,11 +25,11 @@ func main() {
 	atlCmd := flag.String("atlantis-cmd", os.Getenv("ATLUI_ATLANTIS"), "the command the atlantis module runs ($ATLUI_ATLANTIS; default: the pane's server's, from $REX_BIN_DIR, else atlantis)")
 	shot := flag.String("png", "", "paint one frame of a 120x40 pane (9x18 cells) to this PNG and quit")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua")
+		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua [args...]")
 		flag.PrintDefaults()
 	}
 	args, err := parseArgs(flag.CommandLine, os.Args[1:])
-	if err != nil || len(args) != 1 {
+	if err != nil || len(args) < 1 {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -44,7 +44,7 @@ func main() {
 		log = f
 	}
 	app, err := luaui.Load(script, luaui.Options{Unsafe: *unsafe, Log: log, NoAtlantis: *noAtl, AtlantisCmd: *atlCmd,
-		DefaultTheme: *theme == "default"})
+		DefaultTheme: *theme == "default", Args: args[1:]})
 	if err != nil {
 		fail(err)
 	}
@@ -61,7 +61,7 @@ func main() {
 		}
 		return
 	}
-	reportResume(os.Stdout, script)
+	reportResume(os.Stdout, script, args[1:])
 	if err := host.Run(app, host.Options{}); err != nil {
 		fail(err)
 	}

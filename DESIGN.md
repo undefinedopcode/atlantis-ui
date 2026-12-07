@@ -190,4 +190,11 @@ snapshots over 64 MB.
 2. Host, input decoder, Kitty encoder, tiler.
 3. Lua bindings, tree diff, layout, the v1 widgets.
 4. Theme from the palette; the `atlantis` module.
-5. Examples: a session picker, a process monitor, a log viewer.
+5. Examples: a session picker, a process monitor, a log viewer (done:
+   `sessions.lua`, `processes.lua`, `logs.lua`).
+
+Big content stays on the Go side and is drawn only where it shows: a
+table row is one box drawing its cells in the header's columns, and a
+log is one box as tall as its lines, painting those in view, its filter
+run again only on new lines. 900 table rows build and lay out in about
+16 ms; 100,000 log lines filter, lay out and paint in about 5.

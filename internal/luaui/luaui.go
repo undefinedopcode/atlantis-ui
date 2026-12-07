@@ -47,6 +47,10 @@ type Options struct {
 	AtlantisCmd string
 	// DefaultTheme keeps the built-in colours rather than the terminal's.
 	DefaultTheme bool
+	// Args are what followed the script on the command line: the script's
+	// arg table (arg[0] is the script), and files the log module may
+	// follow without Unsafe.
+	Args []string
 }
 
 // App is a loaded script, ready for host.Run.
@@ -70,7 +74,9 @@ type App struct {
 	mu       sync.Mutex
 	pending  []func() // delivered before post was set
 	inflight sync.WaitGroup
-	errMsg   string // the last error, shown in place of the UI
+	stops    []func() // background work to end at Close (log follows)
+	logSoon  bool     // a render after new log lines is on its way (mu)
+	errMsg   string   // the last error, shown in place of the UI
 }
 
 // Load runs the script at path. It must call ui.run.
@@ -107,10 +113,17 @@ func Load(path string, o Options) (*App, error) {
 	pkg.RawSetString("path", lua.LString(filepath.Join(dir, "?.lua")+";"+filepath.Join(dir, "?", "init.lua")))
 	L.PreloadModule("ui", a.module)
 	L.PreloadModule("proc", a.procModule)
+	L.PreloadModule("log", a.logModule)
 	if !o.NoAtlantis {
 		L.PreloadModule("atlantis", a.atlantisModule)
 	}
 
+	argt := L.NewTable()
+	argt.RawSetInt(0, lua.LString(path))
+	for i, s := range o.Args {
+		argt.RawSetInt(i+1, lua.LString(s))
+	}
+	L.SetGlobal("arg", argt)
 	if err := L.DoFile(path); err != nil {
 		L.Close()
 		return nil, err
@@ -502,6 +515,10 @@ func (a *App) Paint(dst *image.RGBA) { a.tree.Paint(dst) }
 // Close ends the Lua state and the event stream. It may be called more
 // than once.
 func (a *App) Close() {
+	for _, stop := range a.stops {
+		stop()
+	}
+	a.stops = nil
 	if a.atl != nil {
 		a.atl.close()
 	}

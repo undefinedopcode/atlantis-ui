@@ -42,6 +42,14 @@ are puddle's, in pixels. Nodes:
   thousands
 - `image`: `src` (PNG, JPEG, GIF, WebP, beside the script), `fit`
   (`contain`, `cover`, `fill`)
+- `log`: lines in a monospace font, `source` a `log.new()` (or a list of
+  strings), only those in view drawn: `filter` and `highlight` (any
+  case), `marks = {{"ERROR", "red"}, ...}` (a line's colour, from the
+  first text it has), `numbers`, `follow`
+
+Colours are `#rrggbb`, the theme's (`fg`, `dim`, `accent`, `warning`,
+…), or the terminal's ANSI ones: `red`, `green`, `yellow`, `blue`,
+`magenta`, `cyan`, `bright_red`, ….
 
 Colours follow the terminal's (its OSC 10/11 foreground and background
 and OSC 4 palette, where it answers), and change with them: they're
@@ -62,6 +70,14 @@ one CPU since the last call, `started`), `proc.system()` (`cpus`, `cpu`,
 `memory`, `swap`, `load`, `uptime`), and, with `--unsafe` only,
 `proc.signal(pid, "TERM")`. `examples/processes.lua` is a process
 monitor.
+
+`require("log")` keeps logs, however long, outside Lua: `log.new{max =
+100000}`, then `l:follow(path)` (as `tail -F`: rotation, truncation, a
+file not there yet), `l:append(...)`, `l:clear()`, `l:count(text)`,
+`l:tail(n)`, `l:status()`, `#l`; with `--unsafe`, `l:run{"journalctl",
+"-f"}`. Without `--unsafe` a script follows only files named after it on
+the command line (`atlui logs.lua /var/log/app.log`, its `arg[1]`).
+`examples/logs.lua` is a log viewer.
 
 `require("atlantis")` reaches the server the pane belongs to
 (`$REX_SERVER`), through its command line: `rex` or `atlantis` from
@@ -93,6 +109,10 @@ rex.set('resume.trust.atlui', {
 ```
 
 A script is code: name only directories of scripts you trust. `--unsafe`
-isn't listed, so a run with it doesn't come back.
+isn't listed, so a run with it doesn't come back. Arguments after the
+script are reported too, and a rule whose `command` ends at the script
+doesn't match them: `atlui logs.lua app.log` comes back only under a
+rule whose `command` also has the file (such as
+`rex.match.under('/var/log')` after the script's).
 
 See [DESIGN.md](DESIGN.md).

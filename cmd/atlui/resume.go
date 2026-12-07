@@ -21,7 +21,7 @@ import (
 // token: atlui by name if that's this binary on PATH, else by its path;
 // the script's absolute path; and the directory it ran in. "" if there's
 // no token (the terminal doesn't take reports) or something's unknown.
-func resumeReport(token, script string, now time.Time) string {
+func resumeReport(token, script string, args []string, now time.Time) string {
 	if token == "" {
 		return ""
 	}
@@ -42,14 +42,18 @@ func resumeReport(token, script string, now time.Time) string {
 		return ""
 	}
 	b64 := base64.StdEncoding.EncodeToString
-	body := fmt.Sprintf("pid=%d:time=%d:argv=%s,%s:cwd=%s", os.Getpid(), now.Unix(), b64([]byte(prog)), b64([]byte(script)), b64([]byte(cwd)))
+	argv := b64([]byte(prog)) + "," + b64([]byte(script))
+	for _, a := range args {
+		argv += "," + b64([]byte(a))
+	}
+	body := fmt.Sprintf("pid=%d:time=%d:argv=%s:cwd=%s", os.Getpid(), now.Unix(), argv, b64([]byte(cwd)))
 	mac := sha256.Sum256([]byte(body + ":" + token))
 	return fmt.Sprintf("\x1b]7577;%s:mac=%x\x1b\\", body, mac)
 }
 
 // reportResume sends the report, if the terminal takes them.
-func reportResume(w io.Writer, script string) {
-	if r := resumeReport(os.Getenv("OSC7577_TOKEN"), script, time.Now()); r != "" {
+func reportResume(w io.Writer, script string, args []string) {
+	if r := resumeReport(os.Getenv("OSC7577_TOKEN"), script, args, time.Now()); r != "" {
 		io.WriteString(w, r)
 	}
 }

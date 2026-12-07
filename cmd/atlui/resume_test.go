@@ -39,10 +39,10 @@ func TestParseArgs(t *testing.T) {
 
 func TestResumeReport(t *testing.T) {
 	now := time.Unix(1765000000, 0)
-	if resumeReport("", "app.lua", now) != "" {
+	if resumeReport("", "app.lua", nil, now) != "" {
 		t.Fatal("a report with no token")
 	}
-	r := resumeReport("tok", "app.lua", now)
+	r := resumeReport("tok", "app.lua", []string{"x.log"}, now)
 	body, ok := strings.CutPrefix(r, "\x1b]7577;")
 	body, ok2 := strings.CutSuffix(body, "\x1b\\")
 	if !ok || !ok2 {
@@ -68,7 +68,7 @@ func TestResumeReport(t *testing.T) {
 	}
 	argv := strings.Split(fields["argv"], ",")
 	cwd, _ := os.Getwd()
-	if fields["time"] != "1765000000" || len(argv) != 2 || dec(argv[1]) != filepath.Join(cwd, "app.lua") || dec(fields["cwd"]) != cwd {
+	if fields["time"] != "1765000000" || len(argv) != 3 || dec(argv[1]) != filepath.Join(cwd, "app.lua") || dec(argv[2]) != "x.log" || dec(fields["cwd"]) != cwd {
 		t.Fatalf("%v", fields)
 	}
 	if prog := dec(argv[0]); prog != "atlui" && !filepath.IsAbs(prog) {

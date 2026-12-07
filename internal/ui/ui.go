@@ -48,6 +48,8 @@ type Node struct {
 	Header []string
 	Rows   [][]string
 	Cells  []string
+	// Log is a log's lines and what to show of them.
+	Log *Log
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -146,6 +148,7 @@ type box struct {
 	owner       *box       // an item's list
 	item        int        // an item's place in its list
 	picture     *picture   // an image's
+	log         *logCache  // a log's lines'
 	header      *box       // a table's header grid, or a table row's table's
 }
 
@@ -174,6 +177,7 @@ const scrollbarW = 10
 type Tree struct {
 	Theme         Theme
 	Regular, Bold *text.Font
+	Mono          *text.Font // a log's, and a "mono" label's
 
 	w, h  float32
 	cellH int
@@ -187,12 +191,14 @@ type Tree struct {
 	inputs              map[string]*inputState
 	lists               map[string]*listState
 	pictures            map[string]*picture
+	logs                map[string]*logCache
 	pointer             image.Point
 }
 
 // New makes an empty tree with the default theme and the Go fonts.
 func New() *Tree {
-	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), byKey: map[string]*box{},
+	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), Mono: text.GoMono(),
+		byKey: map[string]*box{}, logs: map[string]*logCache{},
 		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}, lists: map[string]*listState{},
 		pictures: map[string]*picture{}}
 }
@@ -243,6 +249,11 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	for k := range t.inputs {
 		if t.byKey[k] == nil || t.byKey[k].input == nil {
 			delete(t.inputs, k)
+		}
+	}
+	for k := range t.logs {
+		if lb := t.byKey[strings.TrimSuffix(k, "/lines")]; lb == nil || lb.n.Type != "log" {
+			delete(t.logs, k)
 		}
 	}
 	for _, b := range t.boxes {
@@ -352,6 +363,10 @@ func (t *Tree) signature(b *box) uint64 {
 	if b.n.Type == "tablerow" {
 		fmt.Fprint(h, b.n.Cells, p.Aligns, b.columns())
 	}
+	if c := b.log; c != nil {
+		l := b.n.Log
+		fmt.Fprint(h, c.version, c.filter, len(c.shown), l.Highlight, l.Numbers, l.Marks)
+	}
 	if b.picture != nil {
 		fmt.Fprint(h, p.Src, p.Fit, b.picture.mod)
 	}
@@ -452,6 +467,8 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		s.Direction = layout.Column
 		s.Grow = 1
 		children = tableNodes(n)
+	case "loglines":
+		t.logLines(b, n, &s, size)
 	case "tablerow":
 		// One box of one line, its cells drawn in the header's columns
 		// (list.go): a table's rows lay out as fast as plain boxes.
@@ -467,6 +484,9 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 			}
 			return [2]float32{w, h}
 		}
+	case "log":
+		children = []*Node{{Type: "loglines", Log: n.Log, Props: Props{Size: n.Props.Size}}}
+		fallthrough
 	case "scroll":
 		b.scroll = t.scrollFor(key)
 		s.Direction = layout.Column
@@ -500,6 +520,9 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 func (t *Tree) face(n *Node, size float32) *text.Face {
 	if n.Props.Style == "bold" || n.Type == "button" {
 		return t.Bold.Face(size)
+	}
+	if n.Props.Style == "mono" || n.Type == "loglines" {
+		return t.Mono.Face(size)
 	}
 	return t.Regular.Face(size)
 }
@@ -798,6 +821,8 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		t.paintImage(dst, b)
 	case "tablerow":
 		t.paintRow(dst, b, in)
+	case "loglines":
+		t.paintLog(dst, b)
 	case "input":
 		st := b.input
 		focused := b.key == t.focus
