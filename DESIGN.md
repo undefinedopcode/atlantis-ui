@@ -16,7 +16,7 @@ Status: a first working engine: `atlui app.lua` runs Lua UIs in a pane.
 | `internal/paint` | fills, antialiased rounded boxes with borders | new |
 | `internal/text` | OpenType glyphs, subpixel cache, kerning, wrapping | new (x/image) |
 | `internal/ui` | retained tree: layout, text measuring, paint, hover/press/focus, dirty rects | puddle's node types |
-| `internal/luaui` | the `ui` Lua module, render loop, timers, guards | atlantis's gopher-lua |
+| `internal/luaui` | the `ui` and `atlantis` Lua modules, render loop, timers, guards | atlantis's gopher-lua |
 
 `cmd/atlui` runs scripts (`examples/`); `cmd/demo` is the core without Lua (`-png FILE` renders a frame without a
 terminal); `cmd/spike` is the first measurement.
@@ -83,9 +83,11 @@ ui.run{ state = state, render = render }
 - `ui.timer(ms, fn)` and `ui.every(ms, fn)` for refreshes.
 - `ui.theme` comes from the terminal's palette (OSC 4/10/11 queries) and
   can be overridden.
-- Optional `atlantis` module (wrapping `pkg/client`): list sessions,
-  split, send, capture, events. With it, a UI can drive the multiplexer it
-  runs in.
+- `atlantis` module: list sessions, split, send, capture, events. With
+  it, a UI can drive the multiplexer it runs in. It runs the `atlantis`
+  command rather than linking `pkg/client`, which would bring in
+  atlantis's Tailscale node; Rex's own `rex.*` Lua API lives in atlantis's
+  `pkg/config`, tied to its script runner, and could be exported later.
 
 ## Lua runtime
 

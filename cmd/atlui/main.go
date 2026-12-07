@@ -1,7 +1,7 @@
 // atlui runs a UI written in Lua in this terminal pane, drawn with Kitty
 // graphics.
 //
-//	atlui [--unsafe] [--log FILE] app.lua
+//	atlui [--unsafe] [--log FILE] [--no-atlantis] app.lua
 //	atlui --png out.png app.lua      paint a 120×40 pane and quit
 package main
 
@@ -20,6 +20,8 @@ import (
 func main() {
 	unsafe := flag.Bool("unsafe", false, "open io and all of os to the script")
 	logPath := flag.String("log", "", "write the script's print output and errors to this file")
+	noAtl := flag.Bool("no-atlantis", false, "leave out the atlantis module")
+	atlCmd := flag.String("atlantis-cmd", os.Getenv("ATLUI_ATLANTIS"), "the command the atlantis module runs (default atlantis; $ATLUI_ATLANTIS)")
 	shot := flag.String("png", "", "paint one frame of a 120x40 pane (9x18 cells) to this PNG and quit")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua")
@@ -39,7 +41,7 @@ func main() {
 		defer f.Close()
 		log = f
 	}
-	app, err := luaui.Load(flag.Arg(0), luaui.Options{Unsafe: *unsafe, Log: log})
+	app, err := luaui.Load(flag.Arg(0), luaui.Options{Unsafe: *unsafe, Log: log, NoAtlantis: *noAtl, AtlantisCmd: *atlCmd})
 	if err != nil {
 		fail(err)
 	}

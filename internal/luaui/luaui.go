@@ -40,6 +40,10 @@ type Options struct {
 	// Log takes print, io.write to stdout, and errors (nil: discarded):
 	// the terminal is the UI's.
 	Log io.Writer
+	// NoAtlantis leaves out the atlantis module; AtlantisCmd is the
+	// command it runs ("": atlantis).
+	NoAtlantis  bool
+	AtlantisCmd string
 }
 
 // App is a loaded script, ready for host.Run.
@@ -52,7 +56,11 @@ type App struct {
 	h      *host.Host
 	geo    surface.Geometry
 	timers []func() // started when the host is
-	errMsg string   // the last error, shown in place of the UI
+	atl    *atlantisMod
+	// post runs a function on the UI loop, from any goroutine (the
+	// host's Post, once it runs).
+	post   func(func())
+	errMsg string // the last error, shown in place of the UI
 }
 
 // Load runs the script at path. It must call ui.run.
@@ -87,6 +95,9 @@ func Load(path string, o Options) (*App, error) {
 	pkg := L.GetGlobal("package").(*lua.LTable)
 	pkg.RawSetString("path", lua.LString(filepath.Join(dir, "?.lua")+";"+filepath.Join(dir, "?", "init.lua")))
 	L.PreloadModule("ui", a.module)
+	if !o.NoAtlantis {
+		L.PreloadModule("atlantis", a.atlantisModule)
+	}
 
 	if err := L.DoFile(path); err != nil {
 		L.Close()
@@ -343,6 +354,10 @@ func (a *App) Resize(h *host.Host, g surface.Geometry) {
 	px := g.Px()
 	a.tree.Resize(px.X, px.Y, g.CellH)
 	if first {
+		a.post = h.Post
+		if a.atl != nil {
+			a.atl.listen()
+		}
 		for _, start := range a.timers {
 			start()
 		}
@@ -404,8 +419,17 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 // Paint implements host.App.
 func (a *App) Paint(dst *image.RGBA) { a.tree.Paint(dst) }
 
-// Close ends the Lua state.
-func (a *App) Close() { a.L.Close() }
+// Close ends the Lua state and the event stream. It may be called more
+// than once.
+func (a *App) Close() {
+	if a.atl != nil {
+		a.atl.close()
+	}
+	if a.L != nil {
+		a.L.Close()
+		a.L = nil
+	}
+}
 
 var keyNames = map[input.KeyCode]string{
 	input.KeyEnter: "enter", input.KeyTab: "tab", input.KeyBackTab: "backtab", input.KeyBackspace: "backspace",

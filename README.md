@@ -24,9 +24,19 @@ bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 `render` is called again after every handler, timer (`ui.every`,
 `ui.after`) and unhandled key (`on_key`); only what changed is repainted
 and sent. Nodes are `column`, `row`, `grid`, `card`, `label`, `button`,
-`spacer` and `box`, with puddle's layout fields in pixels. Scripts get
-Lua 5.1 without `io` and with `os` cut to time and date; `--unsafe` opens
-both. `print` goes to `--log FILE`. Tab moves focus, Enter clicks,
-ctrl+c quits.
+`spacer`, `box`, `scroll` (wheel, PageUp/PageDown/Home/End, `follow`)
+and `input` (`value`, `placeholder`, `on_change`, `on_submit`), with
+puddle's layout fields in pixels. Tab moves focus, Enter clicks, ctrl+c
+quits.
+
+Scripts get Lua 5.1 without `io` and with `os` cut to time and date;
+`--unsafe` opens both. `print` goes to `--log FILE`.
+
+`require("atlantis")` reaches the server the pane belongs to, through
+the `atlantis` command (`--atlantis-cmd` or `$ATLUI_ATLANTIS` for
+another; `--no-atlantis` to leave it out): `call(method, args)` for any
+API method, `run{...}` for any subcommand, `sessions()`, `blocks(s)`,
+`capture(b)`, `send(b, text)`, `send_key(b, keys...)`, `here`, and
+`on(type, fn)` for events. `examples/sessions.lua` is a session browser.
 
 See [DESIGN.md](DESIGN.md).
