@@ -58,4 +58,25 @@ API method, `run{...}` for any subcommand, `sessions()`, `blocks(s)`,
 callback as its last argument, in the background:
 `atl.sessions(function(list, err) ... end)`. `examples/sessions.lua` is a session browser.
 
+A UI comes back when the server restarts: atlui reports how to start it
+again (OSC 7577, program resume) as `atlui <script's path>`, by name
+when the `atlui` on PATH is the one running, else by its path. Flags
+may follow the script, as a restart puts them. The server runs it again
+only if a rule trusts it, such as, in `~/.config/rex/init.lua`:
+
+```lua
+rex.set('resume.trust.atlui', {
+  command = { 'atlui', rex.match.under('~/projects/atlantis-graphics') },
+  flags = {
+    ['--theme'] = { 'keep', values = 1 },
+    ['--log'] = { 'keep', values = 1 },
+    ['--no-atlantis'] = 'keep',
+  },
+  dir = false,
+})
+```
+
+A script is code: name only directories of scripts you trust. `--unsafe`
+isn't listed, so a run with it doesn't come back.
+
 See [DESIGN.md](DESIGN.md).

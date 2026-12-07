@@ -1,7 +1,7 @@
 // atlui runs a UI written in Lua in this terminal pane, drawn with Kitty
 // graphics.
 //
-//	atlui [--unsafe] [--log FILE] [--no-atlantis] app.lua
+//	atlui [--unsafe] [--log FILE] [--no-atlantis] app.lua   (flags may follow it)
 //	atlui --png out.png app.lua      paint a 120×40 pane and quit
 package main
 
@@ -28,11 +28,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua")
 		flag.PrintDefaults()
 	}
-	flag.Parse()
-	if flag.NArg() != 1 {
+	args, err := parseArgs(flag.CommandLine, os.Args[1:])
+	if err != nil || len(args) != 1 {
 		flag.Usage()
 		os.Exit(2)
 	}
+	script := args[0]
 	var log io.Writer = io.Discard
 	if *logPath != "" {
 		f, err := os.OpenFile(*logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
@@ -42,7 +43,7 @@ func main() {
 		defer f.Close()
 		log = f
 	}
-	app, err := luaui.Load(flag.Arg(0), luaui.Options{Unsafe: *unsafe, Log: log, NoAtlantis: *noAtl, AtlantisCmd: *atlCmd,
+	app, err := luaui.Load(script, luaui.Options{Unsafe: *unsafe, Log: log, NoAtlantis: *noAtl, AtlantisCmd: *atlCmd,
 		DefaultTheme: *theme == "default"})
 	if err != nil {
 		fail(err)
@@ -60,6 +61,7 @@ func main() {
 		}
 		return
 	}
+	reportResume(os.Stdout, script)
 	if err := host.Run(app, host.Options{}); err != nil {
 		fail(err)
 	}
