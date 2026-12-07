@@ -16,10 +16,10 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown"}
 
 // textTypes take a string as their first item: their text.
-var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "label": true, "button": true, "card": true}
+var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "button": true, "card": true}
 
 // node converts what render returned into a ui.Node. A string is a
 // label; nil and false are left out of their parent.
@@ -143,6 +143,24 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			items = append(items, c.RawGetInt(i))
 		}
 	}
+	if f, ok := t.RawGetString("on_link").(*lua.LFunction); ok {
+		n.OnLink = func(target string) {
+			a.call(f, 0, lua.LString(target))
+			a.rerender()
+		}
+	}
+	if n.Type == "text" { // its items are runs, not children
+		for _, v := range items {
+			r, err := a.run(v, where)
+			if err != nil {
+				return nil, err
+			}
+			if r != nil {
+				n.Runs = append(n.Runs, *r)
+			}
+		}
+		items = nil
+	}
 	for i, v := range items {
 		if v == lua.LNil || v == lua.LFalse {
 			continue
@@ -192,7 +210,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	switch k {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
-		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name":
+		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -648,4 +666,36 @@ func (a *App) chartNode(n *ui.Node, t *lua.LTable, where string) error {
 	}
 	n.Chart = c
 	return nil
+}
+
+// run reads a rich text run: a string, or {text, bold, italic, code,
+// strike, link, color}.
+func (a *App) run(v lua.LValue, where string) (*ui.Run, error) {
+	switch v := v.(type) {
+	case lua.LString:
+		return &ui.Run{Text: string(v)}, nil
+	case *lua.LTable:
+		r := &ui.Run{Text: lua.LVAsString(v.RawGetInt(1))}
+		if s, ok := v.RawGetString("text").(lua.LString); ok {
+			r.Text = string(s)
+		}
+		r.Bold = lua.LVAsBool(v.RawGetString("bold"))
+		r.Italic = lua.LVAsBool(v.RawGetString("italic"))
+		r.Code = lua.LVAsBool(v.RawGetString("code"))
+		r.Strike = lua.LVAsBool(v.RawGetString("strike"))
+		if l, ok := v.RawGetString("link").(lua.LString); ok {
+			r.Link = string(l)
+		}
+		if c := v.RawGetString("color"); c != lua.LNil {
+			col, err := a.color(c)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", where, err)
+			}
+			r.Color = col
+		}
+		return r, nil
+	case *lua.LNilType, lua.LBool:
+		return nil, nil
+	}
+	return nil, fmt.Errorf("%s: a text's runs are strings or tables", where)
 }

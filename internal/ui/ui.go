@@ -54,6 +54,10 @@ type Node struct {
 	// points.
 	Items  []string
 	Values []float64
+	// Runs are rich text's; OnLink is given a link's target when it's
+	// pressed.
+	Runs   []Run
+	OnLink func(target string)
 	// Code is a code view's text.
 	Code *Code
 	// Chart is a chart's or donut's data.
@@ -198,9 +202,10 @@ const scrollbarW = 10
 
 // Tree is a laid-out UI. It isn't safe for concurrent use.
 type Tree struct {
-	Theme         Theme
-	Regular, Bold *text.Font
-	Mono          *text.Font // a log's, and a "mono" label's
+	Theme              Theme
+	Regular, Bold      *text.Font
+	Mono               *text.Font // a log's, and a "mono" label's
+	Italic, BoldItalic *text.Font
 	// Palette is the terminal's colours, for code and charts (nil: the
 	// defaults).
 	Palette *Palette
@@ -228,6 +233,10 @@ type Tree struct {
 	// (or a donut's share) under it, -1 for none.
 	chartKey   string
 	chartPoint int
+	// hoverRich and hoverLink are the rich text and link under the
+	// pointer.
+	hoverRich string
+	hoverLink *Run
 	// Refresh renders again after a change the tree made itself (a
 	// select opened): the app's render, or nil to lay out t.root again.
 	Refresh func()
@@ -237,6 +246,7 @@ type Tree struct {
 // New makes an empty tree with the default theme and the Go fonts.
 func New() *Tree {
 	return &Tree{Theme: DefaultTheme(), Regular: text.GoRegular(), Bold: text.GoBold(), Mono: text.GoMono(),
+		Italic: text.GoItalic(), BoldItalic: text.GoBoldItalic(),
 		byKey: map[string]*box{}, logs: map[string]*logCache{}, trees: map[string]*treeState{}, codes: map[string]*codeCache{},
 		scrolls: map[string]*scrollState{}, inputs: map[string]*inputState{}, lists: map[string]*listState{},
 		pictures: map[string]*picture{}}
@@ -425,6 +435,8 @@ func (t *Tree) signature(b *box) uint64 {
 			it := r.item
 			fmt.Fprint(h, it.ID, it.Text, it.Detail, it.Icon, or(it.Color, color.RGBA{}), it.branch(), r.depth, st.open[it.ID])
 		}
+	case "text":
+		fmt.Fprint(h, runsText(b.n.Runs), t.hoverRich == b.key && t.hoverLink != nil, p.Color)
 	case "codelines":
 		lo, hi := b.code.selection()
 		fmt.Fprint(h, b.code.sum, lo, hi, t.focus == b.parent.key)
@@ -548,6 +560,12 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		children = t.treeBox(b, n, &s)
 	case "chart":
 		t.chartBox(b, n, &s, size)
+	case "text":
+		t.richBox(b, n)
+	case "markdown":
+		s.Direction = layout.Column
+		s.Gap = [2]float32{size * 0.75, size * 0.75}
+		children = t.markdownNodes(n, size)
 	case "codelines":
 		t.codeBox(b, n, &s, size)
 		parent.codeLines = b
@@ -934,6 +952,8 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		t.paintTreeRow(dst, b, in)
 	case "chart":
 		t.paintChart(dst, b)
+	case "text":
+		t.paintRich(dst, b, in)
 	case "codelines":
 		t.paintCode(dst, b)
 	case "gauge":
@@ -1381,6 +1401,13 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 	}
 	if kind == input.MouseMoved || kind == input.MouseDrag || kind == input.MouseDown {
 		dirty = append(dirty, t.chartHover(p)...)
+		dirty = append(dirty, t.richHover(p)...)
+	}
+	if kind == input.MouseUp && button == input.ButtonLeft && t.press == "" {
+		if rb, r := t.richAt(p); rb != nil {
+			f, target := rb.n.OnLink, r.Link
+			return dirty, func() { f(target) }
+		}
 	}
 	b := t.hit(p)
 	key := ""

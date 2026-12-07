@@ -66,6 +66,14 @@ are puddle's, in pixels. Nodes:
   percentage), the node's text under it
 - `donut`: `values` with `labels` (or `series`), the node's text in the
   middle, a legend beside it if there's room
+- `text`: rich text, wrapped as one paragraph: its items are strings or
+  runs `{"words", bold = true, italic = ..., code = ..., strike = ...,
+  link = "target", color = ...}`; a press on a link gives
+  `on_link(target)`
+- `markdown`: a document rendered: headings, paragraphs, lists (nested,
+  numbered, `[x]` tasks), tables (with `:--:` alignment), fenced code
+  coloured by its language, quotes, rules, inline code, emphasis,
+  strikethrough and links (`on_link`). Put it in a `scroll`
 - `code`: text in a monospace font, coloured by `language` (`go`, `lua`,
   `python`, `js`, `rust`, `c`, `sh`, `json`, `yaml`, `toml`,
   `markdown`), or by a file `name`'s extension; `language = "diff"`
@@ -117,7 +125,8 @@ file browser.
 
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
 smaller widgets, `examples/charts.lua` the charts,
-`examples/code.lua` a code browser with diffs.
+`examples/code.lua` a code browser with diffs, `examples/markdown.lua`
+a markdown reader.
 
 `require("atlantis")` reaches the server the pane belongs to
 (`$REX_SERVER`), through its command line: `rex` or `atlantis` from

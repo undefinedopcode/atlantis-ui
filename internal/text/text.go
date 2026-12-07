@@ -24,6 +24,8 @@ import (
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/gobolditalic"
+	"golang.org/x/image/font/gofont/goitalic"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
@@ -82,9 +84,11 @@ func builtin(data []byte) func() *Font {
 
 // The Go fonts, always available.
 var (
-	GoRegular = builtin(goregular.TTF)
-	GoBold    = builtin(gobold.TTF)
-	GoMono    = builtin(gomono.TTF)
+	GoRegular    = builtin(goregular.TTF)
+	GoBold       = builtin(gobold.TTF)
+	GoMono       = builtin(gomono.TTF)
+	GoItalic     = builtin(goitalic.TTF)
+	GoBoldItalic = builtin(gobolditalic.TTF)
 )
 
 // Match finds a system font by fontconfig pattern ("sans-serif",
