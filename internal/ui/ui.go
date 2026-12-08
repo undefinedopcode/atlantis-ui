@@ -61,6 +61,10 @@ type Node struct {
 	// Viz is a heatmap's, treemap's or timeline's data; OnPick is given
 	// the id of an item pressed.
 	Viz *Viz
+	// OnClose is a dialog's: Esc, or a press outside it. OnResize is a
+	// split's: its divider was dragged to share r.
+	OnClose  func()
+	OnResize func(r float32)
 	// Graph is a graph view's nodes and edges.
 	Graph *Graph
 	// Stat is a stat tile's figures.
@@ -88,8 +92,16 @@ type Props struct {
 	Align, Justify, AlignSelf string
 	// Kind is a badge's or toast's status: info, success, warning,
 	// error, or neutral. Dot puts a dot of its colour in a badge.
-	Kind          string
-	Dot           bool
+	Kind string
+	Dot  bool
+	// Ratio is a split's first side's share (0.5 by default); MinSide
+	// the least either side is dragged to (60).
+	Ratio, MinSide *float32
+	// Placement puts a dialog near the top ("top") rather than in the
+	// middle.
+	Placement string
+	// Wrap lets a row's or column's children wrap onto more lines.
+	Wrap          bool
 	Columns, Rows []layout.Track
 	// Column and Row are grid lines to start at (from 1), and the spans
 	// how many tracks to cover.
@@ -238,7 +250,16 @@ type Tree struct {
 	trees               map[string]*treeState
 	codes               map[string]*codeCache
 	graphs              map[string]*graphState
-	gdrag               *graphDrag
+	splits              map[string]*splitState
+	sdrag               *splitDrag
+	splitHover          string
+	// found are the dialogs met building the tree, shown over it from
+	// dialogFrom; returnFocus is where focus was before one opened.
+	found       []*Node
+	inLayer     bool
+	dialogFrom  int
+	returnFocus string
+	gdrag       *graphDrag
 	// open is the select whose popup shows (its key); popupFrom the
 	// popup's first box in boxes (0: none).
 	open      string
@@ -256,7 +277,9 @@ type Tree struct {
 	// select opened): the app's render, or nil to lay out t.root again.
 	Refresh func()
 	// Toasts are shown in the corner over everything, newest last.
-	Toasts  []Toast
+	Toasts []Toast
+	// Dialogs are shown over everything, after the tree's own.
+	Dialogs []*Node
 	pointer image.Point
 }
 
@@ -288,6 +311,7 @@ func (t *Tree) FontSize() float32 {
 func (t *Tree) Set(root *Node) []image.Rectangle {
 	old := t.byKey
 	t.root = root
+	t.found = nil
 	t.boxes = t.boxes[:0]
 	t.byKey = map[string]*box{}
 	if root == nil {
@@ -302,6 +326,13 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	}
 	layout.Compute(lroot, t.w, t.h)
 	t.place()
+	t.buildDialogs()
+	if t.dialogFrom == 0 && t.returnFocus != "" {
+		if t.byKey[t.returnFocus] != nil {
+			t.focus = t.returnFocus
+		}
+		t.returnFocus = ""
+	}
 	if t.open != "" {
 		t.buildPopup()
 	} else {
@@ -596,6 +627,10 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		t.vizBox(b, n, &s, size)
 	case "graph":
 		t.graphBox(b, n, &s, size)
+	case "split":
+		children = t.buildSplit(b, n, &s, children)
+	case "dialog":
+		children = t.dialogBox(b, n, &s, size)
 	case "markdown":
 		s.Direction = layout.Column
 		s.Gap = [2]float32{size * 0.75, size * 0.75}
@@ -670,6 +705,10 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	ln.Style = s
 	first := len(t.boxes)
 	for i, c := range children {
+		if c.Type == "dialog" && !t.inLayer { // shown over everything, later
+			t.found = append(t.found, c)
+			continue
+		}
 		ln.Children = append(ln.Children, t.build(c, b, path+"/"+strconv.Itoa(i)))
 	}
 	if b.list != nil {
@@ -699,6 +738,9 @@ var justifies = map[string]layout.Content{
 }
 
 func applyProps(s *layout.Style, p Props) {
+	if p.Wrap {
+		s.Wrap = true
+	}
 	dims := []struct {
 		d   layout.Dimension
 		dst *layout.Dimension
@@ -1029,7 +1071,7 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 			paint.Fill(area, paint.Rect{X0: x, Y0: in.Y0, X1: x + 2, Y1: in.Y1}.Bounds(), th.Accent)
 		}
 	default:
-		if !t.paintStatus(dst, b, in) && !t.paintWidget(dst, b, in) {
+		if !t.paintLayers(dst, b) && !t.paintStatus(dst, b, in) && !t.paintWidget(dst, b, in) {
 			t.paintPlain(dst, b)
 		}
 	}
@@ -1299,13 +1341,17 @@ func (t *Tree) restate(ks ...string) []image.Rectangle {
 
 // hit is the topmost clickable box at p.
 func (t *Tree) hit(p image.Point) *box {
-	stop := 0
+	stop := t.layerFrom()
 	if t.inPopup(p) {
 		stop = t.popupFrom
 	}
 	for i := len(t.boxes) - 1; i >= stop; i-- {
-		if b := t.boxes[i]; b.focusable && b.rect.Contains(p) && b.clip.Contains(p) {
+		b := t.boxes[i]
+		if b.focusable && b.rect.Contains(p) && b.clip.Contains(p) {
 			return b
+		}
+		if b.n.Type == "dialog" && b.rect.Contains(p) { // not through to the scrim
+			return nil
 		}
 	}
 	return nil
@@ -1314,7 +1360,7 @@ func (t *Tree) hit(p image.Point) *box {
 // scrollAt is the innermost scroll container at p that can move by dx,
 // dy.
 func (t *Tree) scrollAt(p image.Point, dx, dy float32) *box {
-	for i := len(t.boxes) - 1; i >= 0; i-- {
+	for i := len(t.boxes) - 1; i >= t.layerFrom(); i-- {
 		b := t.boxes[i]
 		if b.scroll == nil || !intersect(b.scroll.view, b.clip).Contains(p) {
 			continue
@@ -1436,6 +1482,17 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		}
 		return t.scrollBy(t.scrollAt(p, dx, dy), dx, dy), nil
 	}
+	if t.sdrag != nil {
+		switch kind {
+		case input.MouseDrag:
+			if sb := t.byKey[t.sdrag.key]; sb != nil {
+				return t.dragSplit(sb, p), nil
+			}
+		case input.MouseUp:
+			t.sdrag = nil
+			return t.splitHoverAt(p), nil
+		}
+	}
 	if t.gdrag != nil {
 		switch kind {
 		case input.MouseDrag:
@@ -1459,6 +1516,10 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			t.drag = d
 			return append(dirty, t.restate(d.key)...), nil
 		}
+		if sb := t.dividerAt(p); sb != nil && !t.inPopup(p) {
+			t.sdrag = &splitDrag{key: sb.key}
+			return t.splitHoverAt(p), nil
+		}
 		if gb := t.graphAt(p); gb != nil && t.open == "" {
 			dirty := t.restate(t.focus, gb.key)
 			t.focus = gb.key
@@ -1470,6 +1531,7 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		dirty = append(dirty, t.chartHover(p)...)
 		dirty = append(dirty, t.richHover(p)...)
 		dirty = append(dirty, t.graphHover(p)...)
+		dirty = append(dirty, t.splitHoverAt(p)...)
 	}
 	if kind == input.MouseUp && button == input.ButtonLeft && t.press == "" {
 		if pick := t.vizPick(p); pick != nil {
@@ -1578,12 +1640,15 @@ func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled 
 	if k.Code == input.KeyEsc && t.open != "" {
 		return nil, t.selectClick(t.open), true
 	}
+	if call, ok := t.dialogKey(k); ok {
+		return nil, call, true
+	}
 	switch {
 	case k.Code == input.KeyTab || k.Code == input.KeyBackTab:
 		var order []string
 		at := -1
-		for _, b := range t.boxes {
-			if b.focusable {
+		for _, b := range t.boxes[t.layerFrom():] {
+			if b.focusable && b.n.Type != "scrim" && b.n.Type != "toast" {
 				if b.key == t.focus {
 					at = len(order)
 				}

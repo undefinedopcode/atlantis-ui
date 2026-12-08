@@ -68,6 +68,8 @@ type App struct {
 	geo         surface.Geometry
 	timers      []func() // started when the host is
 	toasts      []*toast
+	commands    lua.LValue // ui.run's: a list, or a function giving one
+	pal         *palette   // the command palette, while it shows
 	atl         *atlantisMod
 	// post runs a function on the UI loop, from any goroutine (the
 	// host's Post, once it runs).
@@ -221,6 +223,9 @@ func (a *App) module(L *lua.LState) int {
 		case *lua.LTable:
 			a.render, _ = v.RawGetString("render").(*lua.LFunction)
 			a.onKey, _ = v.RawGetString("on_key").(*lua.LFunction)
+			if c := v.RawGetString("commands"); c != lua.LNil {
+				a.commands = c
+			}
 			if th, ok := v.RawGetString("theme").(*lua.LTable); ok {
 				a.scriptTheme = th
 				if err := a.theme(th); err != nil {
@@ -237,6 +242,7 @@ func (a *App) module(L *lua.LState) int {
 	m.RawSetString("every", fn(func(L *lua.LState) int { return a.timer(L, true) }))
 	m.RawSetString("after", fn(func(L *lua.LState) int { return a.timer(L, false) }))
 	m.RawSetString("toast", fn(a.toastFn))
+	m.RawSetString("palette", fn(func(L *lua.LState) int { a.openPalette(); return 0 }))
 	m.RawSetString("size", fn(func(L *lua.LState) int {
 		t := L.NewTable()
 		if g := a.geo; g.Cols > 0 {
@@ -413,6 +419,10 @@ func (a *App) rerender() {
 		}}
 	}
 	a.tree.Toasts = a.toastList()
+	a.tree.Dialogs = nil
+	if a.pal != nil && a.errMsg == "" {
+		a.tree.Dialogs = []*ui.Node{a.paletteNode()}
+	}
 	dirty := a.tree.Set(root)
 	if a.h != nil {
 		for _, r := range dirty {
@@ -503,6 +513,12 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 				a.errMsg = ""
 				a.rerender()
 			}
+			return
+		}
+		if a.pal != nil && a.paletteKey(e) {
+			return
+		}
+		if a.shortcut(name) {
 			return
 		}
 		dirty, click, handled := a.tree.Key(e)

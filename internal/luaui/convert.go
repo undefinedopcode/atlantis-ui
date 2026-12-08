@@ -16,10 +16,10 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog"}
 
 // textTypes take a string as their first item: their text.
-var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "badge": true, "stat": true, "button": true, "card": true}
+var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "dialog": true, "badge": true, "stat": true, "button": true, "card": true}
 
 // node converts what render returned into a ui.Node. A string is a
 // label; nil and false are left out of their parent.
@@ -62,6 +62,12 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 	if f, ok := t.RawGetString("on_activate").(*lua.LFunction); ok {
 		n.OnActivate = a.indexCallback(f)
 	}
+	if f, ok := t.RawGetString("on_close").(*lua.LFunction); ok {
+		n.OnClose = a.callback(f)
+	}
+	if f, ok := t.RawGetString("on_resize").(*lua.LFunction); ok {
+		n.OnResize = func(r float32) { a.call(f, 0, lua.LNumber(r)) }
+	}
 	if f, ok := t.RawGetString("on_sort").(*lua.LFunction); ok {
 		n.OnSort = a.indexCallback(f)
 	}
@@ -84,6 +90,9 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			v, _ := t.RawGetString("value").(lua.LNumber)
 			n.Items = []string{fmt.Sprintf("%.0f%%", float64(v)*100)}
 		}
+	}
+	if n.Type == "split" && len(n.Children) > 2 {
+		return nil, fmt.Errorf("%s: a split holds two children, not %d", where, len(n.Children))
 	}
 	if n.Type == "graph" {
 		if err := a.graphNode(n, t, where); err != nil {
@@ -224,6 +233,12 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			}
 		}
 	})
+	if n.Type == "list" && len(n.Children) == 0 { // items: a label each
+		for _, s := range n.Items {
+			n.Children = append(n.Children, &ui.Node{Type: "label", Text: s,
+				Props: ui.Props{NoWrap: true, Padding: &layout.Edges{Left: 8, Right: 8, Top: 5, Bottom: 5}}})
+		}
+	}
 	return n, err
 }
 
@@ -234,7 +249,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
-		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "layout", "flow", "directed":
+		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "layout", "flow", "directed", "on_close", "on_resize":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -328,6 +343,14 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		p.Checked = lua.LVAsBool(v)
 	case "dot":
 		p.Dot = lua.LVAsBool(v)
+	case "placement":
+		p.Placement = lua.LVAsString(v)
+	case "wrap":
+		p.Wrap = lua.LVAsBool(v)
+	case "ratio":
+		p.Ratio = fp()
+	case "min_side":
+		p.MinSide = fp()
 	case "src":
 		s := lua.LVAsString(v)
 		if s != "" && !filepath.IsAbs(s) {

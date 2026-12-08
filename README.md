@@ -27,6 +27,11 @@ bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 and sent. `ui.toast(text, {title, kind, duration})` shows a message in
 the bottom-right corner for `duration` ms (4000; 0 keeps it until
 pressed); a press closes it, and it returns a handle with `close()`.
+`ui.run{commands = {{"Name", key = "ctrl+s", detail = "...", run =
+fn}, ...}}` (or a function giving the list) gives the app commands: each
+`key` runs its command (while typing in an input, only keys with ctrl,
+alt or super), and ctrl+k or ctrl+shift+p (or `ui.palette()`) opens a
+palette that finds them by name. Rows and columns take `wrap = true`.
 Tab moves focus, Enter clicks, ctrl+c quits. Layout fields
 are puddle's, in pixels. Nodes:
 
@@ -36,7 +41,7 @@ are puddle's, in pixels. Nodes:
 - `scroll`: wheel, a draggable bar, PageUp/PageDown/Home/End, `follow`
 - `input`: `value`, `placeholder`, `on_change`, `on_submit`; Shift or a
   drag selects, ctrl+c copies a selection (OSC 52), ctrl+x cuts it
-- `list`: items to select (click, arrows, Page and Home/End keys) and
+- `list`: items to select (child nodes, or `items = {"strings"}`) (click, arrows, Page and Home/End keys) and
   activate (Enter, double click): `selected`, `on_select`, `on_activate`
 - `table`: `header = {...}`, `rows = {{...}}`, `columns` tracks,
   `aligns` (each column's `text_align`), and a list's selection. With
@@ -76,6 +81,16 @@ are puddle's, in pixels. Nodes:
   coloured by `good = "up"` or `"down"` (green the right way, red the
   wrong), and a sparkline of `values` in the `kind`'s or `color`'s
   colour
+- `split`: two children side by side (or `direction = "column"`, one
+  above the other) with a divider the pointer drags; `ratio` is the
+  first's share at the start (0.5), `min_side` the least either side
+  is dragged to (60), `on_resize(ratio)` follows the drags. Where it was
+  dragged to is kept while the split (its `id`) stays
+- `dialog`: a title and children shown over everything, centred (or
+  `placement = "top"`) over a dimmed screen, wherever it is in the
+  tree: render it while it should show. While it does, only it takes
+  presses, keys and focus (focus goes into it, and back after); Esc or
+  a press outside gives `on_close`
 - `graph`: `nodes = {{"label", id = ..., detail = ..., kind = ...,
   color = ..., shape = "box" | "pill" | "circle"}, ...}` (or strings),
   `edges = {{"from", "to", label = ..., kind = ..., color = ...,
@@ -160,7 +175,8 @@ file browser.
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
 smaller widgets, `examples/charts.lua` the charts,
 `examples/code.lua` a code browser with diffs, `examples/markdown.lua`
-a markdown reader, `examples/graph.lua` graphs (a service map, a pipeline, a
+a markdown reader, `examples/app.lua` an app's frame (splits, dialogs, commands and the
+palette), `examples/graph.lua` graphs (a service map, a pipeline, a
 network, and a Go module's packages), `examples/status.lua` stat tiles, badges and toasts, `examples/viz.lua` a heatmap, a treemap of a folder's
 disk use and a timeline.
 
