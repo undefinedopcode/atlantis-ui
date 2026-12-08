@@ -61,7 +61,9 @@ layout follow the room it gets:
 - `ui.grid{min_column = 200, ...}`: as many columns as fit
 - `ui.table{hide_below = {[3] = 640}}`: a column that goes when narrow
 
-Look at it small: `atlui --png small.png --png-size 50x20 app.lua`.
+Look at it small: `atlui --png small.png --png-size 50x20 app.lua`. Add
+`--png-wait 2s` to see it after its timers have run (on a simulated
+clock) and what they started has come back; a script error exits 1.
 
 ## Data
 

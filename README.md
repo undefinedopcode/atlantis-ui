@@ -33,7 +33,17 @@ bin/atlui examples/dashboard.lua
 bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 bin/atlui --png shot.png --png-size 60x24 examples/status.lua   # a small pane
 bin/atlui new mytool --kind app     # a script to start from: app, dashboard or tool
+bin/atlui --png shot.png --png-wait 2s examples/processes.lua  # after its timers ran
 ```
+
+For coding agents (Claude Code, and Codex, OpenCode and Pi through
+`~/.agents/skills`), `atlui skill install` adds a skill on building atlui
+apps: how to work (start from a template, check each change with
+`--png`, show it in an atlantis split), the sandbox, Lua 5.1's catches,
+and the atlantis and Rex parts, with this reference, the guide and the
+examples beside it. `--project` puts it in the repository's
+`.claude/skills` instead; `atlui skill status` and `uninstall` too. It
+matches the atlui that installed it: install it again after an upgrade.
 
 [GUIDE.md](GUIDE.md) walks through building a tool; what follows is the
 reference.

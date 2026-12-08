@@ -4,13 +4,15 @@
 //	atlui [--unsafe] [--log FILE] [--no-atlantis] app.lua   (flags may follow it)
 //	atlui new NAME [--kind app|dashboard|tool]   start a script
 //	atlui --png out.png app.lua      paint a 120×40 pane and quit
-//	  (--png-size 80x24 for another)
+//	  (--png-size 80x24 for another; --png-wait 2s for after its timers)
+//	atlui skill install              teach coding agents to build these
 //	atlui --version
 package main
 
 import (
 	"flag"
 	"fmt"
+	"image"
 	"image/png"
 	"io"
 	"os"
@@ -40,6 +42,12 @@ func main() {
 		fmt.Println("atlui", versionString())
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "skill" {
+		if err := runSkill(os.Args[2:], os.Stdout); err != nil {
+			fail(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "new" {
 		if err := newScript(os.Args[2:], os.Stdout); err != nil {
 			fail(err)
@@ -53,9 +61,11 @@ func main() {
 	atlCmd := flag.String("atlantis-cmd", os.Getenv("ATLUI_ATLANTIS"), "the command the atlantis module runs ($ATLUI_ATLANTIS; default: the pane's server's, from $REX_BIN_DIR, else atlantis)")
 	shot := flag.String("png", "", "paint one frame of a pane (9x18 cells) to this PNG and quit")
 	shotSize := flag.String("png-size", "120x40", "--png's pane, in cells: COLSxROWS")
+	shotWait := flag.Duration("png-wait", 0, "--png the UI as it is this long after it starts (2s, 500ms): its timers run on a simulated clock, background calls are waited for")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua [args...]")
 		fmt.Fprintln(os.Stderr, "       atlui new NAME [--kind app|dashboard|tool]")
+		fmt.Fprintln(os.Stderr, "       atlui skill install|uninstall|status   a skill for coding agents on building these")
 		fmt.Fprintln(os.Stderr, "       atlui --version")
 		flag.PrintDefaults()
 	}
@@ -85,7 +95,13 @@ func main() {
 		if _, err := fmt.Sscanf(*shotSize, "%dx%d", &cols, &rows); err != nil || cols < 1 || rows < 1 {
 			fail(fmt.Errorf("--png-size %q: want COLSxROWS, like 80x24", *shotSize))
 		}
-		img := app.Snapshot(surface.Geometry{Cols: cols, Rows: rows, CellW: 9, CellH: 18})
+		g := surface.Geometry{Cols: cols, Rows: rows, CellW: 9, CellH: 18}
+		var img image.Image
+		if *shotWait > 0 {
+			img = app.SnapshotAfter(g, *shotWait)
+		} else {
+			img = app.Snapshot(g)
+		}
 		f, err := os.Create(*shot)
 		if err == nil {
 			err = png.Encode(f, img)
@@ -93,6 +109,9 @@ func main() {
 		}
 		if err != nil {
 			fail(err)
+		}
+		if e := app.Err(); e != "" { // painted, and said: a checker sees it
+			fail(fmt.Errorf("the script failed: %s", e))
 		}
 		return
 	}

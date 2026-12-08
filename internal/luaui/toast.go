@@ -57,10 +57,10 @@ func (a *App) toastFn(L *lua.LState) int {
 			}
 		}
 		d := time.Duration(ms * float64(time.Millisecond))
-		if a.h != nil {
-			a.h.After(d, expire)
+		if a.h != nil || a.clock != nil {
+			a.after(d, expire)
 		} else {
-			a.timers = append(a.timers, func() { a.h.After(d, expire) })
+			a.timers = append(a.timers, func() { a.after(d, expire) })
 		}
 	}
 	// Shown by the render after the handler that made it.

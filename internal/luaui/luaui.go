@@ -73,6 +73,7 @@ type App struct {
 	h             *host.Host
 	geo           surface.Geometry
 	timers        []func() // started when the host is
+	clock         *simClock // Snapshot's, while it runs timers
 	toasts        []*toast
 	path          string // the script's
 	perms         perms
@@ -332,7 +333,7 @@ func (a *App) timer(L *lua.LState, repeat bool) int {
 	stopped := false
 	var start func()
 	start = func() {
-		a.h.After(d, func() {
+		a.after(d, func() {
 			if stopped {
 				return
 			}
@@ -350,7 +351,7 @@ func (a *App) timer(L *lua.LState, repeat bool) int {
 			}
 		})
 	}
-	if a.h != nil {
+	if a.h != nil || a.clock != nil {
 		start()
 	} else {
 		a.timers = append(a.timers, start)
@@ -656,25 +657,7 @@ func (a *App) Snapshot(g surface.Geometry) *image.RGBA {
 	px := g.Px()
 	a.tree.Resize(px.X, px.Y, g.CellH)
 	a.rerender()
-	// Give background calls (and what their callbacks start) a moment.
-	for range 4 {
-		done := make(chan struct{})
-		go func() { a.inflight.Wait(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-		}
-		a.mu.Lock()
-		pending := a.pending
-		a.pending = nil
-		a.mu.Unlock()
-		if len(pending) == 0 {
-			break
-		}
-		for _, f := range pending {
-			f()
-		}
-	}
+	a.settle()
 	img := image.NewRGBA(image.Rectangle{Max: px})
 	a.tree.Paint(img)
 	return img
