@@ -51,26 +51,34 @@ type Options struct {
 	// arg table (arg[0] is the script), and files the log module may
 	// follow without Unsafe.
 	Args []string
+	// Approvals is the file the user's "always" answers are kept in
+	// ("": allowed.json in the config folder's atlui).
+	Approvals string
 }
 
 // App is a loaded script, ready for host.Run.
 type App struct {
-	palette     ui.Palette
-	scriptTheme *lua.LTable // ui.run's theme, applied over the terminal's
-	termTheme   bool
-	dir         string // the script's
-	L           *lua.LState
-	tree        *ui.Tree
-	opts        Options
-	render      *lua.LFunction
-	onKey       *lua.LFunction
-	h           *host.Host
-	geo         surface.Geometry
-	timers      []func() // started when the host is
-	toasts      []*toast
-	commands    lua.LValue // ui.run's: a list, or a function giving one
-	pal         *palette   // the command palette, while it shows
-	atl         *atlantisMod
+	palette       ui.Palette
+	scriptTheme   *lua.LTable // ui.run's theme, applied over the terminal's
+	termTheme     bool
+	dir           string // the script's
+	L             *lua.LState
+	tree          *ui.Tree
+	opts          Options
+	render        *lua.LFunction
+	onKey         *lua.LFunction
+	h             *host.Host
+	geo           surface.Geometry
+	timers        []func() // started when the host is
+	toasts        []*toast
+	path          string // the script's
+	perms         perms
+	loaded        bool     // its top has run
+	afterAnswer   []func() // ui.after timers that fired while asking
+	approvalsFile string
+	commands      lua.LValue // ui.run's: a list, or a function giving one
+	pal           *palette   // the command palette, while it shows
+	atl           *atlantisMod
 	// post runs a function on the UI loop, from any goroutine (the
 	// host's Post, once it runs).
 	post     func(func())
@@ -123,6 +131,10 @@ func Load(path string, o Options) (*App, error) {
 	L.PreloadModule("proc", a.procModule)
 	L.PreloadModule("log", a.logModule)
 	L.PreloadModule("fs", a.fsModule)
+	L.PreloadModule("json", a.jsonModule)
+	L.PreloadModule("exec", a.execModule)
+	L.PreloadModule("http", a.httpModule)
+	a.path, a.approvalsFile = path, o.Approvals
 	if !o.NoAtlantis {
 		L.PreloadModule("atlantis", a.atlantisModule)
 	}
@@ -141,6 +153,8 @@ func Load(path string, o Options) (*App, error) {
 		L.Close()
 		return nil, errors.New("the script didn't call ui.run")
 	}
+	a.loaded = true
+	a.settlePerms()
 	return a, nil
 }
 
@@ -316,6 +330,14 @@ func (a *App) timer(L *lua.LState, repeat bool) int {
 			if stopped {
 				return
 			}
+			if a.perms.state == permAsking { // the script waits for the answer
+				if repeat {
+					start()
+				} else {
+					a.afterAnswer = append(a.afterAnswer, a.callback(f))
+				}
+				return
+			}
 			a.callback(f)()
 			if repeat && !stopped {
 				start()
@@ -399,6 +421,15 @@ func (a *App) fail(err error) {
 // rerender calls render and puts its tree up, or the error if it fails.
 func (a *App) rerender() {
 	var root *ui.Node
+	if a.perms.state == permAsking {
+		a.tree.Toasts, a.tree.Dialogs = nil, nil
+		for _, r := range a.tree.Set(a.gateNode()) {
+			if a.h != nil {
+				a.h.Invalidate(r)
+			}
+		}
+		return
+	}
 	if a.errMsg == "" {
 		out := a.call(a.render, 1)
 		if out != nil {
@@ -512,6 +543,16 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 			if name == "r" {
 				a.errMsg = ""
 				a.rerender()
+			}
+			return
+		}
+		if a.perms.state == permAsking { // only the gate's buttons
+			dirty, click, _ := a.tree.Key(e)
+			for _, r := range dirty {
+				h.Invalidate(r)
+			}
+			if click != nil {
+				click()
 			}
 			return
 		}

@@ -216,7 +216,7 @@ func (a *App) logModule(L *lua.LState) int {
 			return 1
 		},
 	}
-	if a.opts.Unsafe {
+	{
 		methods["run"] = func(L *lua.LState) int {
 			s := check(L)
 			t := L.CheckTable(2)
@@ -226,6 +226,9 @@ func (a *App) logModule(L *lua.LState) int {
 			}
 			if len(argv) == 0 {
 				return fail(L, "run: no command")
+			}
+			if err := a.mayRun(argv); err != nil {
+				return fail(L, "run: "+err.Error())
 			}
 			s.setStatus("running " + argv[0])
 			start(s, func(ctx context.Context) {

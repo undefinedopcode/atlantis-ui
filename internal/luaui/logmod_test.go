@@ -45,14 +45,14 @@ func TestLogModule(t *testing.T) {
 		}
 	}
 
-	// Not named, not --unsafe: refused, and no run either.
+	// Not named, not --unsafe: refused; and run only as exec.allow lists.
 	other := filepath.Join(dir, "other.log")
 	b := load(t, strings.Replace(logScript, "arg[1]", "'"+other+"'", 1), Options{Args: []string{named}})
 	if b.L.GetGlobal("ok") != lua.LNil || !strings.Contains(lua.LVAsString(b.L.GetGlobal("why")), "command line") {
 		t.Fatalf("followed %s: %v %v", other, b.L.GetGlobal("ok"), b.L.GetGlobal("why"))
 	}
-	b.L.DoString(`has_run = l.run ~= nil`)
-	if b.L.GetGlobal("has_run") != lua.LFalse {
-		t.Fatal("run without --unsafe")
+	b.L.DoString(`run_ok, run_why = l:run{"journalctl", "-f"}`)
+	if b.L.GetGlobal("run_ok") != lua.LNil || !strings.Contains(lua.LVAsString(b.L.GetGlobal("run_why")), "exec.allow") {
+		t.Fatalf("run without exec.allow: %v %v", b.L.GetGlobal("run_ok"), b.L.GetGlobal("run_why"))
 	}
 }

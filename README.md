@@ -43,7 +43,8 @@ are puddle's, in pixels. Nodes:
   drag selects, ctrl+c copies a selection (OSC 52), ctrl+x cuts it
 - `list`: items to select (child nodes, or `items = {"strings"}`) (click, arrows, Page and Home/End keys) and
   activate (Enter, double click): `selected`, `on_select`, `on_activate`
-- `table`: `header = {...}`, `rows = {{...}}`, `columns` tracks,
+- `table`: `header = {...}`, `rows = {{...}}`, `columns` tracks (an
+  `auto` one as wide as its widest cell),
   `aligns` (each column's `text_align`), and a list's selection. With
   `on_sort`, a click on a header gives its column; `sort` and
   `descending` mark it. Rows are one line each, and stay quick in the
@@ -170,6 +171,43 @@ that has them (fontconfig).
 Scripts get Lua 5.1 without `io` and with `os` cut to time and date;
 `--unsafe` opens both. `print` goes to `--log FILE`.
 
+`require("json")`: `json.decode(text)` gives tables (arrays from 1; a
+null in an array is `json.null`, to keep its length; elsewhere nil), or
+nil and an error; `json.encode(value, {indent = 2})` gives text (a table
+with only keys 1..n is an array, any other an object with its keys in
+order; `json.null` is null), or nil and an error.
+
+`require("exec")` runs programs, and `require("http")` fetches URLs,
+that the script lists at its top:
+
+```lua
+local exec, http = require("exec"), require("http")
+exec.allow{"git status --porcelain=v1 --branch", "git show --no-color *", "kubectl get ..."}
+http.allow{"https://api.github.com/repos/"}
+```
+
+A command's words are matched exactly, except `*`, any one argument that
+isn't an option (an option could change what a command does: `git show
+--output=FILE` writes a file), and `...` last, any arguments at all.
+Programs run without a shell. A URL is allowed if it starts as listed
+(scheme, host and port, then the path at a `/`), and so must every
+redirect. Before the script's UI shows, a screen lists all of it and
+asks: Don't allow, Allow this time, or Always allow, which is kept in
+`~/.config/atlui/allowed.json` for that script's path and that list (a
+changed list asks again). Until the answer, timers wait, and nothing
+runs from the script's top. `--unsafe` allows anything without asking.
+
+- `exec.run({"git", "status"}, {dir = ..., input = ..., timeout = ms},
+  cb)` gives `{ok, code, stdout, stderr, error}`; with `cb`, in the
+  background (`cb(result)`, then a render), else at once (keep those
+  quick: the UI waits). `dir` must be under a path named on the command
+  line. Output is kept to 16 MB; the timeout is 10 s, or a minute in the
+  background
+- `http.get(url, {headers = {...}, timeout = ms}, cb)`, `http.request({url
+  = ..., method = ..., headers = ..., body = ...}, cb)`: in the
+  background, `cb({ok, status, body, headers}, err)`; headers' names in
+  lower case. The timeout is 30 s
+
 `require("proc")` reads the machine's processes and totals (Linux's
 `/proc`), as `ps` and `top` do: `proc.list()` (`pid`, `ppid`, `name`,
 `command`, `user`, `state`, `threads`, `memory` in bytes, `cpu` in % of
@@ -181,8 +219,8 @@ monitor.
 `require("log")` keeps logs, however long, outside Lua: `log.new{max =
 100000}`, then `l:follow(path)` (as `tail -F`: rotation, truncation, a
 file not there yet), `l:append(...)`, `l:clear()`, `l:count(text)`,
-`l:tail(n)`, `l:status()`, `#l`; with `--unsafe`, `l:run{"journalctl",
-"-f"}`. Without `--unsafe` a script follows only files named after it on
+`l:tail(n)`, `l:status()`, `#l`; and `l:run{"journalctl", "-f"}` for
+a command `exec.allow` lists (or any, with `--unsafe`). Without `--unsafe` a script follows only files named after it on
 the command line (`atlui logs.lua /var/log/app.log`, its `arg[1]`).
 `require("fs")` lists folders, read-only: `fs.list(dir)` (folders
 first: `name`, `path`, `dir`, `link`, `size`, `modified`) and
@@ -194,7 +232,7 @@ file browser.
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
 smaller widgets, `examples/charts.lua` the charts,
 `examples/code.lua` a code browser with diffs, `examples/markdown.lua`
-a markdown reader, `examples/form.lua` a form with validation, `examples/app.lua` an app's frame (splits, dialogs, commands and the
+a markdown reader, `examples/form.lua` a form with validation, `examples/git.lua` a repository's changes, diffs and commits (through `exec`), `examples/app.lua` an app's frame (splits, dialogs, commands and the
 palette), `examples/graph.lua` graphs (a service map, a pipeline, a
 network, and a Go module's packages), `examples/status.lua` stat tiles, badges and toasts, `examples/viz.lua` a heatmap, a treemap of a folder's
 disk use and a timeline.

@@ -15,8 +15,11 @@ package ui
 
 import (
 	"image"
+	"math"
 	"strconv"
 	"time"
+
+	"github.com/undefinedopcode/atlantis-graphics/internal/text"
 
 	"github.com/undefinedopcode/atlantis-graphics/internal/input"
 	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
@@ -63,8 +66,10 @@ func (t *Tree) scrollFor(key string) *scrollState {
 }
 
 // tableNodes is what a table is made of: a header grid and a list of
-// grid rows.
-func tableNodes(n *Node) []*Node {
+// grid rows. Rows are drawn in the header's columns, so a column sized
+// by its content (auto, min-content, max-content) has its header cell
+// as wide as its widest cell, measured in face (up to 5000 rows).
+func tableNodes(n *Node, face *text.Face) []*Node {
 	cols := 0
 	for _, r := range append([][]string{n.Header}, n.Rows...) {
 		cols = max(cols, len(r))
@@ -108,6 +113,24 @@ func tableNodes(n *Node) []*Node {
 		h.Props.Height, h.Props.Padding = layout.Length(0), &layout.Edges{Left: pad.Left, Right: pad.Right}
 		for _, c := range h.Children {
 			c.Props.Height = layout.Length(0)
+		}
+	}
+	for i, c := range h.Children {
+		if i >= len(tracks) {
+			break
+		}
+		switch tracks[i].Kind {
+		case layout.TrackAuto, layout.TrackMinContent, layout.TrackMaxContent:
+			w := float32(0)
+			for j, r := range n.Rows {
+				if j == 5000 {
+					break
+				}
+				if i < len(r) {
+					w = max(w, face.Advance(r[i]))
+				}
+			}
+			c.Props.MinWidth = layout.Length(float32(math.Ceil(float64(w))))
 		}
 	}
 	for i, c := range h.Children {

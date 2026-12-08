@@ -308,11 +308,20 @@ func (t *Tree) DialogOpen() bool { return t.dialogFrom > 0 }
 // Width is the tree's width in pixels.
 func (t *Tree) Width() float32 { return t.w }
 
-// HasText is whether a node showing text with s in it is in the tree.
+// HasText is whether a node showing text with s in it (a label's, a
+// table cell's or code's) is in the tree.
 func (t *Tree) HasText(s string) bool {
 	for _, b := range t.boxes {
 		if strings.Contains(b.n.Text, s) {
 			return true
+		}
+		if c := b.n.Code; c != nil && strings.Contains(c.Text, s) {
+			return true
+		}
+		for _, c := range b.n.Cells {
+			if strings.Contains(c, s) {
+				return true
+			}
 		}
 	}
 	return false

@@ -683,7 +683,7 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	case "table":
 		s.Direction = layout.Column
 		s.Grow = 1
-		children = tableNodes(n)
+		children = tableNodes(n, t.face(&Node{}, size))
 	case "loglines":
 		t.logLines(b, n, &s, size)
 	case "tablerow":
