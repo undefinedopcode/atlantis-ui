@@ -116,6 +116,10 @@ func (t *Tree) refresh() {
 func (t *Tree) buildPopup() {
 	t.popupFrom = 0
 	sb := t.byKey[t.open]
+	if sb != nil && sb.n.Type == "date" {
+		t.placePopup(sb, &Node{Type: "popup", Children: []*Node{t.buildCalendar(sb)}})
+		return
+	}
 	if sb == nil || sb.n.Type != "select" || len(sb.n.Items) == 0 {
 		t.open = ""
 		return
@@ -198,6 +202,9 @@ func (t *Tree) widgetKey(b *box, k input.Key) (dirty []image.Rectangle, call fun
 	}
 	if d, ok := t.codeKey(b, k); ok {
 		return d, nil, true
+	}
+	if d, c, ok := t.formKey(b, k); ok {
+		return d, c, true
 	}
 	switch b.n.Type {
 	case "tab":
@@ -399,4 +406,21 @@ func (t *Tree) PopupOptions() []paint.Rect {
 		out = append(out, intersect(b.rect, b.clip))
 	}
 	return out
+}
+
+// placePopup lays popup out over everything by sb: below it, or above if
+// there's more room there.
+func (t *Tree) placePopup(sb *box, popup *Node) {
+	below, above := t.h-sb.rect.Y1-8, sb.rect.Y0-8
+	t.popupFrom = len(t.boxes)
+	ln := t.build(popup, nil, sb.key+"/popup")
+	layout.Compute(ln, t.w, t.h)
+	w, h := ln.Layout.W, ln.Layout.H
+	ln.Layout.X = max(0, min(sb.rect.X0, t.w-w))
+	if h <= below || below >= above {
+		ln.Layout.Y = sb.rect.Y1 + 4
+	} else {
+		ln.Layout.Y = sb.rect.Y0 - 4 - h
+	}
+	t.place()
 }

@@ -81,6 +81,25 @@ are puddle's, in pixels. Nodes:
   coloured by `good = "up"` or `"down"` (green the right way, red the
   wrong), and a sparkline of `values` in the `kind`'s or `color`'s
   colour
+- `textarea`: an input over `lines` lines (5), wrapping at words:
+  Enter starts a line, ctrl+Enter gives `on_submit`, Up and Down move
+  between lines, the wheel scrolls; `value`, `placeholder`, `on_change`
+- `number`: a number field with − and + beside it: `value`, `min`,
+  `max`, `step` (1); typing, Up and Down (PageUp and PageDown by ten
+  steps) or the buttons give `on_change(n)`, and text that isn't a
+  number in range shows red
+- `slider`: `value` between `min` and `max` (0 and 1) in `step`s (a
+  hundredth of the range); drag, click or use the arrows, Page keys,
+  Home and End; `on_change(v)`; its value shows on the right with
+  `unit`, unless `show_value = false`
+- `date`: `value = "YYYY-MM-DD"` shown as a day, opening a month's
+  calendar (‹ and › for others, Today); the arrows move it a day or a
+  week; `on_change("YYYY-MM-DD")`, `placeholder`
+- `radio`: one of `items`, `selected` (from 1), `on_select(i)`;
+  `direction = "row"` sets them side by side; the arrows move it
+- `field`: a label over its controls, and under them `error` (in red,
+  and the controls' borders red too) or else `hint`. `invalid = true`
+  turns an input red by itself
 - `split`: two children side by side (or `direction = "column"`, one
   above the other) with a divider the pointer drags; `ratio` is the
   first's share at the start (0.5), `min_side` the least either side
@@ -175,7 +194,7 @@ file browser.
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
 smaller widgets, `examples/charts.lua` the charts,
 `examples/code.lua` a code browser with diffs, `examples/markdown.lua`
-a markdown reader, `examples/app.lua` an app's frame (splits, dialogs, commands and the
+a markdown reader, `examples/form.lua` a form with validation, `examples/app.lua` an app's frame (splits, dialogs, commands and the
 palette), `examples/graph.lua` graphs (a service map, a pipeline, a
 network, and a Go module's packages), `examples/status.lua` stat tiles, badges and toasts, `examples/viz.lua` a heatmap, a treemap of a folder's
 disk use and a timeline.

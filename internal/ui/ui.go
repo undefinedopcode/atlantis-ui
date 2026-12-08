@@ -17,6 +17,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/undefinedopcode/atlantis-graphics/internal/input"
 	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
@@ -65,6 +66,10 @@ type Node struct {
 	// split's: its divider was dragged to share r.
 	OnClose  func()
 	OnResize func(r float32)
+	// Num is a number field's or slider's value and bounds; OnNumber is
+	// given a new value.
+	Num      *Num
+	OnNumber func(float64)
 	// Graph is a graph view's nodes and edges.
 	Graph *Graph
 	// Stat is a stat tile's figures.
@@ -101,8 +106,16 @@ type Props struct {
 	// middle.
 	Placement string
 	// Wrap lets a row's or column's children wrap onto more lines.
-	Wrap          bool
-	Columns, Rows []layout.Track
+	Wrap bool
+	// Lines is a textarea's height in lines (5). Invalid marks a field
+	// in red.
+	Lines   int
+	Invalid bool
+	// Error and Hint are a field's message under its control; Unit
+	// follows a slider's value, unless HideValue.
+	Error, Hint, Unit string
+	HideValue         bool
+	Columns, Rows     []layout.Track
 	// Column and Row are grid lines to start at (from 1), and the spans
 	// how many tracks to cover.
 	Column, Row, ColumnSpan, RowSpan int
@@ -210,6 +223,11 @@ type inputState struct {
 	anchor  int // the selection's other end: the cursor when there's none
 	scrollX float32
 	value   *string // the Value last applied
+	// A textarea's: it has lines, scrolled by scrollY; goalX is where Up
+	// and Down aim (-1: from the cursor).
+	multi   bool
+	scrollY float32
+	goalX   float32
 }
 
 // scrollState is a scroll container's position, kept by key.
@@ -250,6 +268,8 @@ type Tree struct {
 	trees               map[string]*treeState
 	codes               map[string]*codeCache
 	graphs              map[string]*graphState
+	calView             map[string]time.Time // a date field's calendar's month
+	slideKey            string               // the slider being dragged
 	splits              map[string]*splitState
 	sdrag               *splitDrag
 	splitHover          string
@@ -521,7 +541,13 @@ func (t *Tree) signature(b *box) uint64 {
 		fmt.Fprint(h, p.Src, p.Fit, b.picture.mod)
 	}
 	if in := b.input; in != nil {
-		fmt.Fprint(h, string(in.text), in.cursor, in.anchor, in.scrollX, p.Placeholder)
+		fmt.Fprint(h, string(in.text), in.cursor, in.anchor, in.scrollX, in.scrollY, p.Placeholder, p.Invalid, p.Lines)
+	}
+	if b.n.Num != nil {
+		fmt.Fprint(h, *b.n.Num, t.slideKey == b.key, p.Unit, p.HideValue)
+	}
+	if p.Value != nil {
+		fmt.Fprint(h, *p.Value, t.open == b.key)
 	}
 	return h.Sum64()
 }
@@ -531,7 +557,7 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	if n.ID != "" {
 		key = "#" + n.ID
 	}
-	if n.Type == "select" {
+	if n.Type == "select" || n.Type == "date" {
 		k := key
 		if t.byKey[k] != nil {
 			k += "@" + path
@@ -585,12 +611,13 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		s.AlignSelf = layout.AlignStart
 	case "spacer":
 		s.Grow = 1
-	case "input":
+	case "input", "textarea":
 		st := t.inputs[key]
 		if st == nil {
-			st = &inputState{}
+			st = &inputState{goalX: -1}
 			t.inputs[key] = st
 		}
+		st.multi = n.Type == "textarea"
 		if v := n.Props.Value; v != nil && (st.value == nil || *st.value != *v) && *v != string(st.text) {
 			// The app changed it (not just echoed an edit back).
 			st.text, st.cursor = []rune(*v), len([]rune(*v))
@@ -608,12 +635,18 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 			}
 			if h != h {
 				h = face.LineHeight
+				if st.multi {
+					h *= float32(max(n.Props.Lines, 1))
+				}
 			}
 			return [2]float32{w, h}
 		}
 		s.Padding = layout.Edges{Left: size * 0.6, Right: size * 0.6, Top: size * 0.4, Bottom: size * 0.4}
 		if parent != nil && parent.ln.Style.Display == layout.Flex && parent.ln.Style.Direction == layout.Row {
 			s.Grow = 1
+		}
+		if st.multi && n.Props.Lines == 0 {
+			n.Props.Lines = 5
 		}
 	case "list":
 		t.listBox(b, n, &s)
@@ -695,7 +728,9 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		s.Grow = 1
 	default: // column, box, and the widgets
 		s.Direction = layout.Column
-		if c, ok := t.buildStatus(b, n, &s, size); ok {
+		if c, ok := t.buildForm(b, n, &s, size); ok {
+			children = c
+		} else if c, ok := t.buildStatus(b, n, &s, size); ok {
 			children = c
 		} else if c, ok := t.buildWidget(b, n, &s, size); ok && c != nil {
 			children = c
@@ -1042,11 +1077,21 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		t.paintGauge(dst, b, in)
 	case "donut":
 		t.paintDonut(dst, b, in)
+	case "textarea":
+		t.paintArea(dst, b, in)
 	case "input":
 		st := b.input
 		focused := b.key == t.focus
 		border := or(p.Border, th.Line)
-		if focused {
+		bad := p.Invalid
+		if b.parent != nil && b.parent.n.Type == "number" && b.parent.n.Num != nil {
+			if _, ok := b.parent.n.Num.valid(string(st.text)); !ok {
+				bad = true
+			}
+		}
+		if bad {
+			border = t.ANSI(1)
+		} else if focused {
 			border = th.Accent
 		}
 		paint.Box{Radius: or(p.Radius, 6), Fill: or(p.BG, th.BG), Border: border, BorderW: or(p.BorderWidth, 1)}.Draw(dst, b.rect)
@@ -1071,7 +1116,7 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 			paint.Fill(area, paint.Rect{X0: x, Y0: in.Y0, X1: x + 2, Y1: in.Y1}.Bounds(), th.Accent)
 		}
 	default:
-		if !t.paintLayers(dst, b) && !t.paintStatus(dst, b, in) && !t.paintWidget(dst, b, in) {
+		if !t.paintForm(dst, b, in) && !t.paintLayers(dst, b) && !t.paintStatus(dst, b, in) && !t.paintWidget(dst, b, in) {
 			t.paintPlain(dst, b)
 		}
 	}
@@ -1086,6 +1131,10 @@ func inputInner(b *box) paint.Rect {
 // keepCursorShown scrolls an input's text sideways until its cursor shows.
 func (t *Tree) keepCursorShown(b *box) {
 	st := b.input
+	if st.multi {
+		t.keepAreaCursorShown(b)
+		return
+	}
 	in := inputInner(b)
 	w := in.X1 - in.X0 - 2
 	cx := b.face.Advance(string(st.text[:st.cursor]))
@@ -1114,18 +1163,18 @@ func (t *Tree) edit(b *box, k input.Key) (dirty []image.Rectangle, call func(), 
 	word := func(dir int) int { // the cursor's place after a word move
 		i := cur
 		if dir < 0 {
-			for i > 0 && text[i-1] == ' ' {
+			for i > 0 && isSpace(text[i-1]) {
 				i--
 			}
-			for i > 0 && text[i-1] != ' ' {
+			for i > 0 && !isSpace(text[i-1]) {
 				i--
 			}
 			return i
 		}
-		for i < len(text) && text[i] == ' ' {
+		for i < len(text) && isSpace(text[i]) {
 			i++
 		}
-		for i < len(text) && text[i] != ' ' {
+		for i < len(text) && !isSpace(text[i]) {
 			i++
 		}
 		return i
@@ -1135,7 +1184,17 @@ func (t *Tree) edit(b *box, k input.Key) (dirty []image.Rectangle, call func(), 
 		cur = from
 	}
 	move := -1 // where a movement key takes the cursor
+	if k.Code != input.KeyUp && k.Code != input.KeyDown && k.Code != input.KeyPageUp && k.Code != input.KeyPageDown {
+		st.goalX = -1
+	}
 	switch {
+	case st.multi && k.Code == input.KeyEnter && !ctrl && !alt:
+		cut(lo, hi)
+		text = append(append(append([]rune{}, text[:cur]...), '\n'), text[cur:]...)
+		cur++
+	case st.multi && !ctrl && (k.Code == input.KeyUp || k.Code == input.KeyDown || k.Code == input.KeyHome ||
+		k.Code == input.KeyEnd || k.Code == input.KeyPageUp || k.Code == input.KeyPageDown):
+		move = t.areaMove(b, k)
 	case k.Code == input.KeyChar && !ctrl && !alt:
 		cut(lo, hi)
 		text = append(append(append([]rune{}, text[:cur]...), k.Rune), text[cur:]...)
@@ -1239,7 +1298,8 @@ func (t *Tree) changed(b *box, text []rune) func() {
 	return func() { f(v) }
 }
 
-// Paste puts text into the focused input (newlines become spaces).
+// Paste puts text into the focused input (newlines become spaces, but
+// in a textarea).
 func (t *Tree) Paste(s string) (dirty []image.Rectangle, call func()) {
 	b := t.byKey[t.focus]
 	if b == nil || b.input == nil {
@@ -1247,6 +1307,9 @@ func (t *Tree) Paste(s string) (dirty []image.Rectangle, call func()) {
 	}
 	ins := []rune(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s))
 	st := b.input
+	if st.multi {
+		ins = []rune(strings.NewReplacer("\r\n", "\n", "\r", "\n", "\t", "    ").Replace(s))
+	}
 	lo, hi := st.selection()
 	text := append(append(append([]rune{}, st.text[:lo]...), ins...), st.text[hi:]...)
 	return t.setText(b, text, lo+len(ins), lo+len(ins)), t.changed(b, text)
@@ -1467,6 +1530,9 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		case input.ScrollRight:
 			dx = step
 		}
+		if ab := t.hit(p); ab != nil && ab.input != nil && ab.input.multi && dy != 0 {
+			return t.scrollArea(ab, dy), nil
+		}
 		if gb := t.graphAt(p); gb != nil {
 			at := paint.Point{X: float32(p.X), Y: float32(p.Y)}
 			switch kind {
@@ -1481,6 +1547,19 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			return t.restate(gb.key), nil
 		}
 		return t.scrollBy(t.scrollAt(p, dx, dy), dx, dy), nil
+	}
+	if t.slideKey != "" {
+		if sb := t.byKey[t.slideKey]; sb != nil {
+			switch kind {
+			case input.MouseDrag:
+				return t.restate(sb.key), t.slide(sb, float32(p.X))
+			case input.MouseUp:
+				t.slideKey = ""
+				return t.restate(sb.key), nil
+			}
+		} else {
+			t.slideKey = ""
+		}
 	}
 	if t.sdrag != nil {
 		switch kind {
@@ -1515,6 +1594,11 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		if d, dirty := t.barAt(p); d != nil {
 			t.drag = d
 			return append(dirty, t.restate(d.key)...), nil
+		}
+		if hb := t.hit(p); hb != nil && hb.n.Type == "slider" {
+			dirty := t.restate(t.focus, hb.key)
+			t.focus, t.slideKey = hb.key, hb.key
+			return append(dirty, t.restate(hb.key)...), t.slide(hb, float32(p.X))
 		}
 		if sb := t.dividerAt(p); sb != nil && !t.inPopup(p) {
 			t.sdrag = &splitDrag{key: sb.key}
@@ -1565,7 +1649,9 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		if b != nil {
 			dirty = append(dirty, t.restate(t.press, t.focus, key)...)
 			t.press, t.focus = key, key
-			if b.input != nil {
+			if b.input != nil && b.input.multi {
+				t.placeAreaCursor(b, p, false)
+			} else if b.input != nil {
 				t.placeCursor(b, float32(p.X), false)
 			}
 			if b.codeLines != nil {
@@ -1583,7 +1669,10 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			dirty = append(dirty, t.restate(key)...)
 		}
 	case kind == input.MouseDrag:
-		if pb := t.byKey[t.press]; pb != nil && pb.input != nil {
+		if pb := t.byKey[t.press]; pb != nil && pb.input != nil && pb.input.multi {
+			t.placeAreaCursor(pb, p, true)
+			dirty = append(dirty, t.restate(pb.key)...)
+		} else if pb := t.byKey[t.press]; pb != nil && pb.input != nil {
 			t.placeCursor(pb, float32(p.X), true)
 			dirty = append(dirty, t.restate(pb.key)...)
 		}
@@ -1723,3 +1812,5 @@ func chain(fs ...func()) func() {
 		}
 	}
 }
+
+func isSpace(r rune) bool { return r == ' ' || r == '\n' || r == '\t' }

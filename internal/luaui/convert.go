@@ -16,10 +16,10 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog", "textarea", "number", "slider", "date", "radio", "field"}
 
 // textTypes take a string as their first item: their text.
-var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "dialog": true, "badge": true, "stat": true, "button": true, "card": true}
+var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "dialog": true, "field": true, "badge": true, "stat": true, "button": true, "card": true}
 
 // node converts what render returned into a ui.Node. A string is a
 // label; nil and false are left out of their parent.
@@ -93,6 +93,11 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 	}
 	if n.Type == "split" && len(n.Children) > 2 {
 		return nil, fmt.Errorf("%s: a split holds two children, not %d", where, len(n.Children))
+	}
+	if n.Type == "number" || n.Type == "slider" {
+		if err := a.numNode(n, t, where); err != nil {
+			return nil, err
+		}
 	}
 	if n.Type == "graph" {
 		if err := a.graphNode(n, t, where); err != nil {
@@ -249,7 +254,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
-		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "layout", "flow", "directed", "on_close", "on_resize":
+		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "layout", "flow", "directed", "on_close", "on_resize", "step":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -345,6 +350,16 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		p.Dot = lua.LVAsBool(v)
 	case "placement":
 		p.Placement = lua.LVAsString(v)
+	case "lines":
+		p.Lines = int(num())
+	case "error":
+		p.Error = lua.LVAsString(v)
+	case "hint":
+		p.Hint = lua.LVAsString(v)
+	case "invalid":
+		p.Invalid = lua.LVAsBool(v)
+	case "show_value":
+		p.HideValue = !lua.LVAsBool(v)
 	case "wrap":
 		p.Wrap = lua.LVAsBool(v)
 	case "ratio":
@@ -934,6 +949,50 @@ func (a *App) graphNode(n *ui.Node, t *lua.LTable, where string) error {
 	}
 	if f, ok := t.RawGetString("on_activate").(*lua.LFunction); ok {
 		g.OnActivate = func(id string) { a.call(f, 0, lua.LString(id)); a.rerender() }
+	}
+	return nil
+}
+
+// numNode reads a number field's or slider's value, min, max, step, unit
+// and on_change(value).
+func (a *App) numNode(n *ui.Node, t *lua.LTable, where string) error {
+	num := &ui.Num{Step: 1}
+	if n.Type == "slider" {
+		num.Max, num.HasMin, num.HasMax = 1, true, true
+	}
+	if v, ok := t.RawGetString("min").(lua.LNumber); ok {
+		num.Min, num.HasMin = float64(v), true
+	}
+	if v, ok := t.RawGetString("max").(lua.LNumber); ok {
+		num.Max, num.HasMax = float64(v), true
+	}
+	if n.Type == "slider" {
+		if num.Max <= num.Min {
+			return fmt.Errorf("%s: a slider's max is more than its min", where)
+		}
+		num.Step = (num.Max - num.Min) / 100
+	}
+	if v, ok := t.RawGetString("step").(lua.LNumber); ok {
+		if v <= 0 {
+			return fmt.Errorf("%s: step is more than 0", where)
+		}
+		num.Step = float64(v)
+	}
+	switch v := t.RawGetString("value").(type) {
+	case lua.LNumber:
+		num.Value = float64(v)
+	case lua.LString:
+		f, err := strconv.ParseFloat(string(v), 64)
+		if err != nil {
+			return fmt.Errorf("%s: value %q isn't a number", where, string(v))
+		}
+		num.Value = f
+	}
+	n.Num = num
+	n.Props.Unit = lua.LVAsString(t.RawGetString("unit"))
+	n.OnChange = nil
+	if f, ok := t.RawGetString("on_change").(*lua.LFunction); ok {
+		n.OnNumber = func(v float64) { a.call(f, 0, lua.LNumber(v)); a.rerender() }
 	}
 	return nil
 }
