@@ -40,7 +40,9 @@ Layout can follow the room a node gets (in a split pane as much as in
 a small one), in pixels: `stack = 700` lays a row out as a column while
 it's narrower; `hide_below = 600` leaves a node out while its parent's
 content is narrower; a grid's `min_column = 200` gives it as many
-equal columns as fit at that width (no more than it has children).
+equal columns as fit at that width (no more than it has children); a
+table's `hide_below = {[3] = 640, ...}` leaves out each column while
+the table is narrower than its width.
 `ui.size()` gives the pane's size, for anything else. Nodes:
 
 - `column`, `row`, `grid`, `box`, `card`, `spacer`, `label`, `button`;

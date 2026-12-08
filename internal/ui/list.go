@@ -69,7 +69,10 @@ func (t *Tree) scrollFor(key string) *scrollState {
 // grid rows. Rows are drawn in the header's columns, so a column sized
 // by its content (auto, min-content, max-content) has its header cell
 // as wide as its widest cell, measured in face (up to 5000 rows).
-func tableNodes(n *Node, face *text.Face) []*Node {
+func tableNodes(n *Node, face *text.Face, hidden uint64) []*Node {
+	if hidden != 0 {
+		n = withoutColumns(n, hidden)
+	}
 	cols := 0
 	for _, r := range append([][]string{n.Header}, n.Rows...) {
 		cols = max(cols, len(r))
@@ -167,6 +170,66 @@ func tableNodes(n *Node, face *text.Face) []*Node {
 	}
 	out = append(out, list)
 	return out
+}
+
+// withoutColumns is table n without the columns hidden marks (bit i for
+// column i): its header, rows, tracks and aligns, its sort's column
+// counted among those left, and on_sort given the column's own number.
+func withoutColumns(n *Node, hidden uint64) *Node {
+	keep := func(i int) bool { return i >= 64 || hidden&(1<<i) == 0 }
+	cut := func(cells []string) []string {
+		out := make([]string, 0, len(cells))
+		for i, c := range cells {
+			if keep(i) {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	c := *n
+	c.Header = cut(n.Header)
+	c.Rows = make([][]string, len(n.Rows))
+	for i, r := range n.Rows {
+		c.Rows[i] = cut(r)
+	}
+	var orig []int // a column left: its own number
+	width := max(len(n.Header), len(n.Props.Columns), len(n.Props.Aligns))
+	for _, r := range n.Rows {
+		width = max(width, len(r))
+	}
+	for i := range width {
+		if keep(i) {
+			orig = append(orig, i)
+		}
+	}
+	c.Props.Columns, c.Props.Aligns = nil, nil
+	for _, i := range orig {
+		if i < len(n.Props.Columns) {
+			c.Props.Columns = append(c.Props.Columns, n.Props.Columns[i])
+		}
+		if i < len(n.Props.Aligns) {
+			c.Props.Aligns = append(c.Props.Aligns, n.Props.Aligns[i])
+		} else if len(n.Props.Aligns) > 0 {
+			c.Props.Aligns = append(c.Props.Aligns, "")
+		}
+	}
+	if s := n.Props.Sort; s != nil {
+		c.Props.Sort = nil
+		for j, i := range orig {
+			if i == *s {
+				j := j
+				c.Props.Sort = &j
+			}
+		}
+	}
+	if f := n.OnSort; f != nil {
+		c.OnSort = func(j int) {
+			if j < len(orig) {
+				f(orig[j])
+			}
+		}
+	}
+	return &c
 }
 
 // markItems records a list's items, after they're built.

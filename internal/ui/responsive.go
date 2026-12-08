@@ -10,6 +10,8 @@ import (
 //	HideBelow: a node is left out while its parent's content is narrower
 //	MinColumn: a grid has as many equal columns as fit at this width
 //	           (and it has children)
+//	ColumnHideBelow: a table leaves out each column while it's narrower
+//	           than that column's width
 //
 // Each is decided from the last layout. Set lays out again (at most
 // twice more) when a decision changes, and the decisions are kept, so a
@@ -18,10 +20,11 @@ import (
 type respState struct {
 	stacked, hidden bool
 	cols            int
+	cols64          uint64 // a table's columns hidden
 }
 
 func (p *Props) responsive() bool {
-	return p.Stack > 0 || p.HideBelow > 0 || p.MinColumn > 0
+	return p.Stack > 0 || p.HideBelow > 0 || p.MinColumn > 0 || len(p.ColumnHideBelow) > 0
 }
 
 // applyResponsive changes s as b's last decisions say.
@@ -73,6 +76,14 @@ func (t *Tree) decide() bool {
 			gap := b.ln.Style.Gap[0]
 			// No more columns than children: the rest would stand empty.
 			r.cols = max(1, min(int((inner+gap)/(p.MinColumn+gap)), len(b.ln.Children)))
+		}
+		if len(p.ColumnHideBelow) > 0 {
+			r.cols64 = 0
+			for i, below := range p.ColumnHideBelow {
+				if i >= 0 && i < 64 && w < below {
+					r.cols64 |= 1 << i
+				}
+			}
 		}
 		if r != old {
 			if t.resp == nil {

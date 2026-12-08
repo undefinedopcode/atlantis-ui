@@ -118,6 +118,9 @@ type Props struct {
 	Columns, Rows     []layout.Track
 	// Stack, HideBelow and MinColumn: responsive.go.
 	Stack, HideBelow, MinColumn float32
+	// ColumnHideBelow: a table\'s columns (from 0) left out while it\'s
+	// narrower than their widths.
+	ColumnHideBelow map[int]float32
 	// Column and Row are grid lines to start at (from 1), and the spans
 	// how many tracks to cover.
 	Column, Row, ColumnSpan, RowSpan int
@@ -703,7 +706,7 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	case "table":
 		s.Direction = layout.Column
 		s.Grow = 1
-		children = tableNodes(n, t.face(&Node{}, size))
+		children = tableNodes(n, t.face(&Node{}, size), t.resp[b.key].cols64)
 	case "loglines":
 		t.logLines(b, n, &s, size)
 		parent.logLines = b

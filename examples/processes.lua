@@ -145,6 +145,7 @@ ui.run{
             on_change = function(s) filter = s end},
           ui.card{grow = 1, padding = 6,
             ui.table{id = "procs", header = header, columns = tracks, aligns = aligns, rows = cells,
+              hide_below = {[3] = 640, [6] = 560, [1] = 460}, -- User, Threads, then PID go when narrow
               sort = sortBy, descending = descending,
               on_sort = function(c)
                 if c == sortBy then descending = not descending

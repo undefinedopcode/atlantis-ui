@@ -272,7 +272,16 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "stack":
 		p.Stack = num()
 	case "hide_below":
-		p.HideBelow = num()
+		if t, ok := v.(*lua.LTable); ok { // a table's, by column
+			p.ColumnHideBelow = map[int]float32{}
+			t.ForEach(func(k, w lua.LValue) {
+				if i, ok := k.(lua.LNumber); ok && i >= 1 {
+					p.ColumnHideBelow[int(i)-1] = float32(lua.LVAsNumber(w))
+				}
+			})
+		} else {
+			p.HideBelow = num()
+		}
 	case "min_column":
 		p.MinColumn = num()
 	case "grow":
