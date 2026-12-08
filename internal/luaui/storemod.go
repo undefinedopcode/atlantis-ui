@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	lua "github.com/yuin/gopher-lua"
+	lua "github.com/undefinedopcode/gopher-lua"
 )
 
 // require("store"): a script's own values, kept between runs.

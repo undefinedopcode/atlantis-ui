@@ -16,7 +16,7 @@ end}
 ```
 
 ```sh
-make                  # bin/atlui; needs ../atlantis checked out (its Lua)
+make                  # bin/atlui
 make install          # ~/.local/bin/atlui (PREFIX=... for elsewhere)
 bin/atlui examples/dashboard.lua
 bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal

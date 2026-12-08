@@ -1,3 +1,5 @@
+github.com/undefinedopcode/gopher-lua v1.1.2-atlantis.1 h1:v08rFcyVjse4JbO03cSnD94WOjbN3J0xUf+Sylv5yvE=
+github.com/undefinedopcode/gopher-lua v1.1.2-atlantis.1/go.mod h1:8/n8q4aaulMaAKm6IB/rpbhpbFXeZyUueE6og7vdCo0=
 golang.org/x/image v0.48.0 h1:1AvuPcuoOTJpA7s4VZ5umrb90T3So0rkB/bSGmxkxik=
 golang.org/x/image v0.48.0/go.mod h1:mmtg64iqJKGqEgy+r13dfybl85tmxUd2lMnmaiSdWYY=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=

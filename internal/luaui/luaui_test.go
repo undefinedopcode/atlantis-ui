@@ -267,7 +267,7 @@ ui.run{theme = {warning = "#ff0000"}, render = function() return ui.label{"x", b
 }
 
 // A call ending a node's table after named fields is that field's value,
-// not a child too (fixed in atlantis's gopher-lua, 4c4982c).
+// not a child too (fixed in atlantis's gopher-lua, v1.1.2-atlantis.1).
 func TestCallEndingTable(t *testing.T) {
 	a := load(t, `local ui = require("ui")
 local function s() return {40, 41} end

@@ -7,7 +7,7 @@ import (
 	"math"
 	"sort"
 
-	lua "github.com/yuin/gopher-lua"
+	lua "github.com/undefinedopcode/gopher-lua"
 )
 
 // require("json"): decode(text) gives tables (arrays from 1; null is

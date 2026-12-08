@@ -95,9 +95,9 @@ ui.run{ state = state, render = render }
 
 ## Lua runtime
 
-`github.com/yuin/gopher-lua`, with a `replace` pointing at
-`../atlantis/third_party/gopher-lua`, so scripts behave exactly as they do
-in `atlantis do` (Lua 5.1 semantics as Rex has them). Sandboxing follows
+`github.com/undefinedopcode/gopher-lua`, atlantis's fork of gopher-lua,
+the one atlantis itself imports, so scripts behave exactly as they do in
+`atlantis do` (Lua 5.1 semantics as Rex has them). Sandboxing follows
 `pkg/config/luasafe.go`. `io` and `os` can be turned on with a flag.
 
 ## Rendering and transport
