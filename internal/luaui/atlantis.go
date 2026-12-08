@@ -25,7 +25,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -161,13 +160,13 @@ func (m *atlantisMod) flags(t *lua.LTable) []string {
 	if t == nil {
 		return nil
 	}
+	// In a fixed order, each flag next to its value.
 	var out []string
-	for k, flag := range map[string]string{"session": "-s", "client": "-C", "server": "-S"} {
-		if v := t.RawGetString(k); v != lua.LNil {
-			out = append(out, flag, lua.LVAsString(v))
+	for _, f := range []struct{ key, flag string }{{"client", "-C"}, {"server", "-S"}, {"session", "-s"}} {
+		if v := t.RawGetString(f.key); v != lua.LNil {
+			out = append(out, f.flag, lua.LVAsString(v))
 		}
 	}
-	sort.Strings(out) // a stable order, for tests
 	return out
 }
 

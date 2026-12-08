@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	lua "github.com/undefinedopcode/gopher-lua"
 )
 
 // fake is an atlantis command that answers as the real one would, and
@@ -181,5 +183,20 @@ func TestPaneCLI(t *testing.T) {
 	}
 	if got := m.args([]string{"ls", "-S", "other"}); !slices.Equal(got, []string{"ls", "-S", "other"}) {
 		t.Errorf("a server the script named: %q", got)
+	}
+}
+
+// Several flags keep each value next to its flag.
+func TestAtlantisFlagsPaired(t *testing.T) {
+	L := lua.NewState()
+	defer L.Close()
+	tb := L.NewTable()
+	tb.RawSetString("session", lua.LString("session:1"))
+	tb.RawSetString("server", lua.LString("unix:///rex.sock"))
+	tb.RawSetString("client", lua.LString("c"))
+	got := (&atlantisMod{}).flags(tb)
+	want := []string{"-C", "c", "-S", "unix:///rex.sock", "-s", "session:1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
 	}
 }
