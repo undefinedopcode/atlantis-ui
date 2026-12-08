@@ -35,7 +35,8 @@ Next to this file:
 
 1. **Start from a template**: `atlui new NAME --kind app|dashboard|tool`
    writes `NAME.lua`, which runs as it is, with made-up data and
-   comments saying where real data goes. It won't write over a file.
+   comments saying where real data goes, and `NAME_test.lua`. It won't
+   write over a file.
 2. **Write it** (the model is below).
 3. **Look at it, every time you change it**: you can't see the pane, so
    paint a frame and view the PNG.
@@ -57,17 +58,37 @@ Next to this file:
    - A script with `exec.allow` or `http.allow` shows the permission
      screen until the user has answered it once (see below): that's what
      the PNG will show, and it's correct.
-4. **Show it to the user** in a pane beside theirs (atlantis):
+4. **Test what it does**: add to `NAME_test.lua` as you add behaviour,
+   and run `atlui test NAME_test.lua` (exits 1 on a failure):
 
-   ```sh
-   atlantis split --label myapp --focus=false -- atlui /abs/path/app.lua [args]
+   ```lua
+   local test = require("test")
+   test("adds one", function()
+     local app = test.open("NAME.lua", {allow = true})  -- allow: exec/http run for real
+     app:click("add")                                   -- by id; or {text = "Add"}
+     app:type("milk"); app:key("enter")
+     app:wait(1000)                                     -- simulated ms: timers fire at once
+     test.eq(app:text("count"), "1 item")
+     test.ok(app:has("milk"), "listed")
+   end)
    ```
 
-   `atlantis capture` shows a terminal's text, not atlui's pixels:
-   judge the UI from your PNGs and from what the user says. atlui doesn't
-   reload a changed script: close the split (`atlantis block close
-   myapp`) and open it again. Leave it open until the user says they're
-   done with it. Outside atlantis, give the user the command to run.
+   Give what tests touch an `id`. `app:text(id)` is a label's text or an
+   input's value; `app:has(text)` looks everywhere (dialogs and toasts
+   too). Other calls: reference.md, "Developing".
+5. **Show it to the user** in a pane beside theirs (atlantis):
+
+   ```sh
+   atlantis split --label myapp --focus=false -- atlui --watch /abs/path/app.lua [args]
+   ```
+
+   With `--watch` it loads again each time you save the script (or a
+   `.lua` file beside it), so keep the split open while you change it;
+   what it keeps in `store` carries over. `atlantis capture` shows a
+   terminal's text, not atlui's pixels: judge the UI from your PNGs, your
+   tests and what the user says. Leave it open until the user says
+   they're done with it. Outside atlantis, give the user the command to
+   run.
 
 ## The model
 

@@ -34,13 +34,16 @@ bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 bin/atlui --png shot.png --png-size 60x24 examples/status.lua   # a small pane
 bin/atlui new mytool --kind app     # a script to start from: app, dashboard or tool
 bin/atlui --png shot.png --png-wait 2s examples/processes.lua  # after its timers ran
+bin/atlui --watch mytool.lua        # loads it again each time it's saved
+bin/atlui test examples             # run *_test.lua: apps driven without a terminal
 ```
 
 For coding agents (Claude Code, and Codex, OpenCode and Pi through
 `~/.agents/skills`), `atlui skill install` adds a skill on building atlui
 apps: how to work (start from a template, check each change with
-`--png`, show it in an atlantis split), the sandbox, Lua 5.1's catches,
-and the atlantis and Rex parts, with this reference, the guide and the
+`--png` and `atlui test`, show it in an atlantis split with
+`--watch`), the sandbox, Lua 5.1's catches, and the atlantis and Rex
+parts, with this reference, the guide and the
 examples beside it. `--project` puts it in the repository's
 `.claude/skills` instead; `atlui skill status` and `uninstall` too. It
 matches the atlui that installed it: install it again after an upgrade.
@@ -380,6 +383,48 @@ rule whose `command` also has the file (such as
 `rex.match.under('/var/log')` after the script's).
 
 See [DESIGN.md](DESIGN.md).
+
+## Developing
+
+`atlui --watch app.lua` loads the script again, in the same pane, when
+it or a `.lua` file beside it is saved (test files aside). What it keeps
+in `store` (`store.keep` included) carries over; other state starts
+afresh. A save that doesn't load shows the error until the next save.
+
+`atlui test [FILE|DIR...]` runs `*_test.lua` files (the current folder's
+with none named), each test with a fresh app, its own `store`, and no
+remembered approvals; it exits 1 if any fails. `atlui new` writes one.
+
+```lua
+local test = require("test")
+
+test("adds what's typed", function()
+  local app = test.open("todo.lua")   -- beside this file
+  app:click("draft")                  -- by id, scrolled into view
+  app:type("buy milk")
+  app:key("enter")                    -- "ctrl+s", "shift+tab", "f5", "space"
+  test.ok(app:has("buy milk"), "listed")
+  test.eq(app:text("draft"), "")
+end)
+```
+
+- `test.open(script, {args = {...}, size = "120x40", allow = true,
+  atlantis_cmd = "./fake-atlantis"})`: `allow` answers `exec.allow` and
+  `http.allow` (the commands run for real); `atlantis_cmd` stands in a
+  script for the atlantis command.
+- Driving: `app:click(id)` or `app:click{text = "Save"}` (`, "right"`
+  for the right button), `app:type(text)` into what has focus,
+  `app:key(name, ...)`, `app:paste(text)`, `app:wait(ms)` (timers run on
+  a simulated clock, so `ui.every(1000, ...)` fires three times in
+  `app:wait(3500)`, at once; background calls are waited for after each
+  step), `app:allow()` for the permission screen.
+- Reading: `app:text(id)` (a label's text, an input's value, a log's
+  lines), `app:has(text)` (anywhere: nodes, dialogs, toasts),
+  `app:all_text()`, `app:shows(id)`, `app:focused()`, `app:copied()`,
+  `app:quit()` (asked to), `app:error()`, `app:png(file)`.
+- Checking: `test.eq(got, want, what)`, `test.ok(v, what)`,
+  `test.contains(s, part)`, or Lua's `error`. A script error while it's
+  driven fails the test with the error and its line.
 
 ## License
 

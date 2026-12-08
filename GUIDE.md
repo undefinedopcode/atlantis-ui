@@ -10,12 +10,29 @@ fit together.
 atlui new deploys                  # deploys.lua, from the app template
 atlui new load --kind dashboard    # tiles and a chart on a timer
 atlui new pods --kind tool         # a command's output as a table
-atlui deploys.lua
+atlui --watch deploys.lua
 ```
 
 Each template runs as it is, with made-up data, and says in comments
 where yours goes. Nothing is written over: pick another name, or delete
-the file first.
+the file first. `--watch` loads it again each time you save, in the same
+pane; what it keeps in `store` stays.
+
+`atlui new` writes `deploys_test.lua` beside it too. Grow it as the app
+grows, and run `atlui test`: it clicks, types and waits without a
+terminal, and checks what shows.
+
+```lua
+test("filters", function()
+  local app = test.open("deploys.lua")
+  app:click("search"); app:type("api")
+  app:wait(2000)                      -- its timers run, at once
+  test.ok(app:has("api-gateway"))
+  test.ok(not app:has("billing"), "filtered out")
+end)
+```
+
+Give the nodes a test touches an `id`; the README has every call.
 
 ## How an app goes
 
