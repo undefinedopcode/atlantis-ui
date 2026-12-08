@@ -66,6 +66,19 @@ are puddle's, in pixels. Nodes:
   percentage), the node's text under it
 - `donut`: `values` with `labels` (or `series`), the node's text in the
   middle, a legend beside it if there's room
+- `heatmap`: `values = {{...}, ...}` (rows of numbers; `nil` for none),
+  `row_labels`, `column_labels`, `unit`, `min`/`max` for the colour
+  scale, `color` for the hot end
+- `treemap`: `items = {{"name", value = n, id = ..., color = ...,
+  children = {...}}}`, squarified, two levels shown (a parent with no
+  value is its children's sum); `unit` (`"bytes"` shows KB, MB, ...)
+- `timeline`: `items = {{"name", start = a, ["end"] = b, row = "lane
+  name", color = ...}}`; overlapping items in a row stack. `time = true`
+  reads `start`/`end` as Unix seconds and labels the axis with clock
+  times; `min`/`max` fix the range
+- heatmaps, treemaps and timelines show an item's numbers under the
+  pointer, and a press on an item gives `on_pick(id)` (an id is its
+  `id`, or its label, with its parents' ids before it as `parent/label`)
 - `text`: rich text, wrapped as one paragraph: its items are strings or
   runs `{"words", bold = true, italic = ..., code = ..., strike = ...,
   link = "target", color = ...}`; a press on a link gives
@@ -126,7 +139,8 @@ file browser.
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
 smaller widgets, `examples/charts.lua` the charts,
 `examples/code.lua` a code browser with diffs, `examples/markdown.lua`
-a markdown reader.
+a markdown reader, `examples/viz.lua` a heatmap, a treemap of a folder's
+disk use and a timeline.
 
 `require("atlantis")` reaches the server the pane belongs to
 (`$REX_SERVER`), through its command line: `rex` or `atlantis` from

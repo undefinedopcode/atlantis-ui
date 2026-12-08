@@ -229,12 +229,15 @@ func (t *Tree) chartHover(p image.Point) []image.Rectangle {
 	key, idx := "", -1
 	for i := len(t.boxes) - 1; i >= 0; i-- {
 		b := t.boxes[i]
-		if (b.n.Type == "chart" || b.n.Type == "donut") && b.rect.Contains(p) && b.clip.Contains(p) {
+		if (b.n.Type == "chart" || b.n.Type == "donut" || isViz(b.n.Type)) && b.rect.Contains(p) && b.clip.Contains(p) {
 			j := -1
-			if b.n.Type == "chart" {
+			switch {
+			case b.n.Type == "chart":
 				j = t.pointAt(b, p)
-			} else {
+			case b.n.Type == "donut":
 				j = t.shareAt(b, p)
+			default:
+				j = t.vizAt(b, p)
 			}
 			if j >= 0 {
 				key, idx = b.key, j
@@ -246,7 +249,7 @@ func (t *Tree) chartHover(p image.Point) []image.Rectangle {
 		return nil
 	}
 	old := t.chartKey
-	t.chartKey, t.chartPoint = key, idx
+	t.chartKey, t.chartPoint, t.chartAt = key, idx, p
 	return t.restate(old, key)
 }
 

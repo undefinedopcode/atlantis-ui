@@ -16,7 +16,7 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline"}
 
 // textTypes take a string as their first item: their text.
 var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "button": true, "card": true}
@@ -83,6 +83,11 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 		} else {
 			v, _ := t.RawGetString("value").(lua.LNumber)
 			n.Items = []string{fmt.Sprintf("%.0f%%", float64(v)*100)}
+		}
+	}
+	if n.Type == "heatmap" || n.Type == "treemap" || n.Type == "timeline" {
+		if err := a.vizNode(n, t, where); err != nil {
+			return nil, err
 		}
 	}
 	if n.Type == "tree" {
@@ -210,7 +215,8 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	switch k {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
-		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link":
+		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
+		"row_labels", "column_labels", "time", "on_pick":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -698,4 +704,95 @@ func (a *App) run(v lua.LValue, where string) (*ui.Run, error) {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("%s: a text's runs are strings or tables", where)
+}
+
+// vizNode reads a heatmap's values (rows of numbers, row_labels,
+// column_labels), or a treemap's or timeline's items ({label, id, value,
+// start, end, row, color, children}), and on_pick.
+func (a *App) vizNode(n *ui.Node, t *lua.LTable, where string) error {
+	v := &ui.Viz{RowLabels: cells(t.RawGetString("row_labels")), ColLabels: cells(t.RawGetString("column_labels")),
+		Unit: lua.LVAsString(t.RawGetString("unit")), Time: lua.LVAsBool(t.RawGetString("time"))}
+	for _, name := range seriesColors {
+		c, _ := a.color(lua.LString(name))
+		v.Palette = append(v.Palette, *c)
+	}
+	if rows, ok := t.RawGetString("values").(*lua.LTable); ok && n.Type == "heatmap" {
+		for i := 1; i <= rows.MaxN(); i++ {
+			row, _ := rows.RawGetInt(i).(*lua.LTable)
+			var out []float64
+			if row != nil {
+				for j := 1; j <= row.MaxN(); j++ {
+					if f, ok := row.RawGetInt(j).(lua.LNumber); ok {
+						out = append(out, float64(f))
+					} else {
+						out = append(out, math.NaN())
+					}
+				}
+			}
+			v.Grid = append(v.Grid, out)
+		}
+	}
+	var items func(lua.LValue, string) ([]*ui.VizItem, error)
+	items = func(lv lua.LValue, path string) ([]*ui.VizItem, error) {
+		list, ok := lv.(*lua.LTable)
+		if !ok {
+			return nil, nil
+		}
+		var out []*ui.VizItem
+		for i := 1; i <= list.MaxN(); i++ {
+			it, ok := list.RawGetInt(i).(*lua.LTable)
+			if !ok {
+				return nil, fmt.Errorf("%s: items are tables: {label, value = ...}", where)
+			}
+			num := func(k string) float64 { f, _ := it.RawGetString(k).(lua.LNumber); return float64(f) }
+			vi := &ui.VizItem{Label: lua.LVAsString(it.RawGetInt(1)), Value: num("value"), Start: num("start"), End: num("end"),
+				Row: lua.LVAsString(it.RawGetString("row"))}
+			if s, ok := it.RawGetString("label").(lua.LString); ok {
+				vi.Label = string(s)
+			}
+			vi.ID = path + vi.Label
+			if id := it.RawGetString("id"); id != lua.LNil {
+				vi.ID = lua.LVAsString(id)
+			}
+			if c := it.RawGetString("color"); c != lua.LNil {
+				col, err := a.color(c)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", where, err)
+				}
+				vi.Color = col
+			}
+			kids, err := items(it.RawGetString("children"), vi.ID+"/")
+			if err != nil {
+				return nil, err
+			}
+			vi.Children = kids
+			if vi.Value == 0 { // a parent's size: its children's
+				for _, k := range kids {
+					vi.Value += k.Value
+				}
+			}
+			out = append(out, vi)
+		}
+		return out, nil
+	}
+	if f, ok := t.RawGetString("min").(lua.LNumber); ok {
+		x := float64(f)
+		v.Min = &x
+	}
+	if f, ok := t.RawGetString("max").(lua.LNumber); ok {
+		x := float64(f)
+		v.Max = &x
+	}
+	var err error
+	if v.Items, err = items(t.RawGetString("items"), ""); err != nil {
+		return err
+	}
+	n.Viz = v
+	if f, ok := t.RawGetString("on_pick").(*lua.LFunction); ok {
+		n.OnPick = func(id string) {
+			a.call(f, 0, lua.LString(id))
+			a.rerender()
+		}
+	}
+	return nil
 }

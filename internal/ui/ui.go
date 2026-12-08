@@ -58,6 +58,10 @@ type Node struct {
 	// pressed.
 	Runs   []Run
 	OnLink func(target string)
+	// Viz is a heatmap's, treemap's or timeline's data; OnPick is given
+	// the id of an item pressed.
+	Viz    *Viz
+	OnPick func(id string)
 	// Code is a code view's text.
 	Code *Code
 	// Chart is a chart's or donut's data.
@@ -233,6 +237,7 @@ type Tree struct {
 	// (or a donut's share) under it, -1 for none.
 	chartKey   string
 	chartPoint int
+	chartAt    image.Point // where the pointer entered the hovered item
 	// hoverRich and hoverLink are the rich text and link under the
 	// pointer.
 	hoverRich string
@@ -442,6 +447,11 @@ func (t *Tree) signature(b *box) uint64 {
 		fmt.Fprint(h, b.code.sum, lo, hi, t.focus == b.parent.key)
 	case "progress", "gauge":
 		fmt.Fprint(h, p.Progress, b.n.Items)
+	case "heatmap", "treemap", "timeline":
+		fmt.Fprintf(h, "%v", vizSig(b.n.Viz))
+		if t.chartKey == b.key {
+			fmt.Fprint(h, t.chartPoint)
+		}
 	case "chart", "donut":
 		fmt.Fprintf(h, "%v", b.n.Chart)
 		if t.chartKey == b.key {
@@ -562,6 +572,8 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		t.chartBox(b, n, &s, size)
 	case "text":
 		t.richBox(b, n)
+	case "heatmap", "treemap", "timeline":
+		t.vizBox(b, n, &s, size)
 	case "markdown":
 		s.Direction = layout.Column
 		s.Gap = [2]float32{size * 0.75, size * 0.75}
@@ -954,6 +966,8 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		t.paintChart(dst, b)
 	case "text":
 		t.paintRich(dst, b, in)
+	case "heatmap", "treemap", "timeline":
+		t.paintViz(dst, b)
 	case "codelines":
 		t.paintCode(dst, b)
 	case "gauge":
@@ -1404,6 +1418,9 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		dirty = append(dirty, t.richHover(p)...)
 	}
 	if kind == input.MouseUp && button == input.ButtonLeft && t.press == "" {
+		if pick := t.vizPick(p); pick != nil {
+			return dirty, pick
+		}
 		if rb, r := t.richAt(p); rb != nil {
 			f, target := rb.n.OnLink, r.Link
 			return dirty, func() { f(target) }
