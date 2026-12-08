@@ -164,7 +164,21 @@ ui.run{
 ```
 
 Each command's key works anywhere (in an input, only keys with ctrl, alt
-or super); ctrl+k finds any of them by name. `ui.dialog{...}` in the
+or super); ctrl+k finds any of them by name.
+
+Menus put them where people look for them. A menubar's items can name
+commands, so a key, a menu item and the palette all do the same thing:
+
+```lua
+ui.menubar{
+  ui.menu{"File", items = {{command = "New…"}, "-", {"Quit", key = "ctrl+q", on_click = ui.quit}}},
+  ui.menu{"View", items = {{"Wrap lines", checked = wrap, on_click = function() wrap = not wrap end}}},
+}
+```
+
+Right-clicking a row is quicker than finding its buttons: give it
+`context_menu = {{"Rename", on_click = ...}, "-", {"Delete", on_click = ...}}`.
+Icon buttons want `tooltip = "What it does"`. `ui.dialog{...}` in the
 tree shows over everything; `ui.toast(text, {kind = ...})` says
 something briefly.
 

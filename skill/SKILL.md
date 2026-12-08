@@ -28,6 +28,7 @@ Next to this file:
   | graphs, heatmaps, treemaps, timelines | `graph.lua`, `viz.lua` |
   | files and folders, code, markdown | `tree.lua`, `code.lua`, `markdown.lua` |
   | atlantis sessions and terminals | `sessions.lua` |
+  | menus, a menubar, context menus, tooltips | `menus.lua` |
   | the small widgets | `widgets.lua` |
   | drawing your own: shapes, sprites, animation, the pointer | `aquarium.lua` |
 

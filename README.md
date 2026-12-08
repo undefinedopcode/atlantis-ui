@@ -93,6 +93,23 @@ the table is narrower than its width.
 - `select`: a dropdown of `items`, with `selected`, `on_select`,
   `placeholder`; arrows choose while it's closed, Enter opens it, Esc
   or a press elsewhere closes it
+- `menu`: a button that opens a menu: `ui.menu{"File", items = {...}}`.
+  An item is `{"Open", key = "ctrl+o", on_click = fn}`, with `disabled`,
+  `checked` (a tick) and `items` (a submenu, opened by hovering or
+  Right); `"-"` is a line between groups; `{command = "Save"}` takes a
+  command's name, key and `run` from `ui.run`'s `commands`. An item's
+  `key` is shown and works while its menu button shows, as a command's
+  does. Open, a menu takes the keys: Up and Down, Right and Left in and
+  out of submenus, Enter or space to choose, Esc to close a level, a
+  letter to jump to an item starting with it
+- `menubar`: a row of `menu`s drawn flat across the top
+  (`ui.menubar{ui.menu{"File", ...}, ui.menu{"Edit", ...}}`); with one
+  open, moving the pointer, or Left and Right, opens another
+- `context_menu = {...items}` on any node: a right press on it (or the
+  menu key, or shift+F10, while it or what's in it has focus) opens the
+  items at the pointer; their keys are only shown
+- `tooltip = "..."` on any node: shown beside it once the pointer has
+  rested on it for 0.6 s, until it moves off or presses
 - `tabs`: `items`, `selected`, `on_select` (the content is yours to
   show); Left and Right move between them
 - `tree`: `items`, each `{text, id = ..., detail = ..., icon = ...,
@@ -413,7 +430,7 @@ end)
   `http.allow` (the commands run for real); `atlantis_cmd` stands in a
   script for the atlantis command.
 - Driving: `app:click(id)` or `app:click{text = "Save"}` (`, "right"`
-  for the right button), `app:type(text)` into what has focus,
+  for the right button), `app:hover(id)`, `app:type(text)` into what has focus,
   `app:key(name, ...)`, `app:paste(text)`, `app:wait(ms)` (timers run on
   a simulated clock, so `ui.every(1000, ...)` fires three times in
   `app:wait(3500)`, at once; background calls are waited for after each
@@ -425,6 +442,10 @@ end)
 - Checking: `test.eq(got, want, what)`, `test.ok(v, what)`,
   `test.contains(s, part)`, or Lua's `error`. A script error while it's
   driven fails the test with the error and its line.
+- `app:hover(id)` moves the pointer onto a node: submenus open, and a
+  tooltip shows after `app:wait(1000)`. `app:click(id, "right")` opens
+  a context menu. `app:has` sees open menus and tooltips; menu items are
+  clicked by text: `app:click{text = "Save"}`.
 
 ## License
 
