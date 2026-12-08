@@ -1,0 +1,22 @@
+-- atlui test examples/todo_test.lua
+local test = require("test")
+
+test("adds what's typed", function()
+  local app = test.open("todo.lua")
+  test.ok(app:has("10 left of 15"))
+  app:click("draft")
+  app:type("buy milk")
+  test.eq(app:text("draft"), "buy milk")
+  app:key("enter")
+  test.eq(app:text("draft"), "")
+  test.ok(app:has("buy milk"), "the new item is listed")
+  test.ok(app:has("11 left of 16"))
+end)
+
+test("ticks and removes", function()
+  local app = test.open("todo.lua")
+  app:click("done1")
+  test.ok(app:has("9 left of 15"))
+  app:click("rm1")
+  test.ok(not app:has("Try the scroll wheel"), "the first item is gone")
+end)

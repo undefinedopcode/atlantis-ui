@@ -462,3 +462,51 @@ func (t *Tree) FocusedInput() func(name, text string) {
 	}
 	return nil
 }
+
+// Root is the tree last Set.
+func (t *Tree) Root() *Node { return t.root }
+
+// InputText is what an input (or textarea) with id holds now, as typed,
+// and whether there is one.
+func (t *Tree) InputText(id string) (string, bool) {
+	if b := t.byKey["#"+id]; b != nil && b.input != nil {
+		return string(b.input.text), true
+	}
+	return "", false
+}
+
+// RectOfText is where the first node showing text (its own text) was
+// laid out, topmost layer first.
+func (t *Tree) RectOfText(text string) (paint.Rect, bool) {
+	for i := len(t.boxes) - 1; i >= 0; i-- {
+		b := t.boxes[i]
+		if b.n != nil && b.n.Text == text && b.rect.X1 > b.rect.X0 {
+			// The nearest clickable box holding it: a button's label is
+			// its own box.
+			for c := b; c != nil; c = c.parent {
+				if c.clickable || c.focusable {
+					return c.rect, true
+				}
+			}
+			return b.rect, true
+		}
+	}
+	return paint.Rect{}, false
+}
+
+// Reveal scrolls the scroll boxes holding the node with id so it's in
+// view, as a user would before clicking it, and gives where it is then
+// (only the part in view; ok false if none is).
+func (t *Tree) Reveal(id string) (r paint.Rect, ok bool) {
+	b := t.byKey["#"+id]
+	if b == nil {
+		return paint.Rect{}, false
+	}
+	for p := b.parent; p != nil; p = p.parent {
+		if p.scroll != nil {
+			t.scrollShow(p, b.rect.Y0, b.rect.Y1)
+		}
+	}
+	r = intersect(b.rect, b.clip)
+	return r, r.X1 > r.X0 && r.Y1 > r.Y0
+}

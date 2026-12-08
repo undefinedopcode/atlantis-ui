@@ -30,7 +30,11 @@ func (a *App) after(d time.Duration, fn func()) {
 		c.due = append(c.due, simTimer{at: c.now + d, seq: c.seq, fn: fn})
 		return
 	}
-	a.h.After(d, fn)
+	a.h.After(d, func() {
+		if a.L != nil { // not closed meanwhile (a --watch reload)
+			fn()
+		}
+	})
 }
 
 // settle runs what background calls delivered (and what that starts),
@@ -64,11 +68,21 @@ const maxSimFires = 10000
 // moves straight to each, and background calls are waited for after
 // each. A script still asking for exec.allow shows that screen.
 func (a *App) SnapshotAfter(g surface.Geometry, wait time.Duration) *image.RGBA {
+	a.startSim(g)
+	defer func() { a.clock = nil }()
+	a.advance(wait)
+	img := image.NewRGBA(image.Rectangle{Max: g.Px()})
+	a.tree.Paint(img)
+	return img
+}
+
+// startSim lays the UI out at g and starts it on a simulated clock: its
+// timers run only as advance moves the clock on.
+func (a *App) startSim(g surface.Geometry) {
 	a.geo = g
 	px := g.Px()
 	a.tree.Resize(px.X, px.Y, g.CellH)
 	a.clock = &simClock{}
-	defer func() { a.clock = nil }()
 	a.rerender()
 	a.settle()
 	starts := a.timers
@@ -76,7 +90,13 @@ func (a *App) SnapshotAfter(g surface.Geometry, wait time.Duration) *image.RGBA 
 	for _, start := range starts {
 		start()
 	}
+}
+
+// advance moves the simulated clock on by d, running the timers due by
+// then, in order, and waiting for background calls after each.
+func (a *App) advance(d time.Duration) {
 	c := a.clock
+	end := c.now + d
 	for fires := 0; fires < maxSimFires; fires++ {
 		sort.SliceStable(c.due, func(i, j int) bool {
 			if c.due[i].at != c.due[j].at {
@@ -84,7 +104,7 @@ func (a *App) SnapshotAfter(g surface.Geometry, wait time.Duration) *image.RGBA 
 			}
 			return c.due[i].seq < c.due[j].seq
 		})
-		if len(c.due) == 0 || c.due[0].at > wait {
+		if len(c.due) == 0 || c.due[0].at > end || a.L == nil {
 			break
 		}
 		t := c.due[0]
@@ -93,7 +113,5 @@ func (a *App) SnapshotAfter(g surface.Geometry, wait time.Duration) *image.RGBA 
 		t.fn()
 		a.settle()
 	}
-	img := image.NewRGBA(image.Rectangle{Max: px})
-	a.tree.Paint(img)
-	return img
+	c.now = end
 }

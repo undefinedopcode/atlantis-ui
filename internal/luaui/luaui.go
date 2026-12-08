@@ -57,6 +57,9 @@ type Options struct {
 	// Approvals is the file the user's "always" answers are kept in
 	// ("": allowed.json in the config folder's atlui).
 	Approvals string
+	// Watch says the script reloads when saved (atlui --watch): its
+	// error screen says so.
+	Watch bool
 }
 
 // App is a loaded script, ready for host.Run.
@@ -388,7 +391,11 @@ func (a *App) deliver(f func()) {
 	}
 	a.mu.Unlock()
 	if post != nil {
-		post(f)
+		post(func() {
+			if a.L != nil { // not closed meanwhile (a --watch reload)
+				f()
+			}
+		})
 	}
 }
 
@@ -461,7 +468,7 @@ func (a *App) rerender() {
 		root = &ui.Node{Type: "column", Props: ui.Props{Padding: &layout.Edges{Left: 24, Right: 24, Top: 24, Bottom: 24}}, Children: []*ui.Node{
 			{Type: "card", Text: "The script failed", Children: []*ui.Node{
 				{Type: "label", Text: a.errMsg, Props: ui.Props{Style: "warning"}},
-				{Type: "label", Text: "r tries again; ctrl+c quits.", Props: ui.Props{Style: "dim"}},
+				{Type: "label", Text: a.failHint(), Props: ui.Props{Style: "dim"}},
 			}},
 		}}
 	}
@@ -512,8 +519,19 @@ func (a *App) Resize(h *host.Host, g surface.Geometry) {
 	h.InvalidateAll()
 }
 
+// Host is what Event needs of the terminal: a host.Host, or a test's.
+type Host interface {
+	Invalidate(r image.Rectangle)
+	InvalidateAll()
+	Point(m input.Mouse) image.Point
+	Copy(s string)
+	Quit()
+}
+
 // Event implements host.App.
-func (a *App) Event(h *host.Host, ev input.Event) {
+func (a *App) Event(h *host.Host, ev input.Event) { a.event(h, ev) }
+
+func (a *App) event(h Host, ev input.Event) {
 	switch e := ev.(type) {
 	case input.Mouse:
 		dirty, click := a.tree.Pointer(e.Kind, e.Button, h.Point(e))
@@ -580,7 +598,7 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 			return
 		}
 		if a.errMsg != "" {
-			if name == "r" {
+			if name == "r" && a.render != nil {
 				a.errMsg = ""
 				a.rerender()
 			}
@@ -698,3 +716,50 @@ func (a *App) Snapshot(g surface.Geometry) *image.RGBA {
 
 // Err is the script's error, if it failed after loading ("": none).
 func (a *App) Err() string { return a.errMsg }
+
+func (a *App) failHint() string {
+	switch {
+	case a.render == nil:
+		return "Saving the file loads it again; ctrl+c quits."
+	case a.opts.Watch:
+		return "r tries again, as does saving the file; ctrl+c quits."
+	}
+	return "r tries again; ctrl+c quits."
+}
+
+// Failed is an app that shows err, a script's that didn't load: for
+// --watch, until the file is saved again.
+func Failed(err error, o Options) *App {
+	if o.Log == nil {
+		o.Log = io.Discard
+	}
+	a := &App{tree: ui.New(), opts: o, termTheme: !o.DefaultTheme, started: time.Now(), lastDraw: map[string]float64{},
+		terms: map[string]*termSource{}, errMsg: err.Error()}
+	fmt.Fprintln(o.Log, "error:", a.errMsg)
+	return a
+}
+
+// Text is what the node with id shows (its text, or an input's value):
+// for tests.
+func (a *App) Text(id string) string {
+	if s, ok := a.tree.InputText(id); ok {
+		return s
+	}
+	if n := a.tree.Find(id); n != nil {
+		return nodeText(n)
+	}
+	return ""
+}
+
+// Click presses the node with id, as a test would: true if it took it.
+func (a *App) Click(id string) bool {
+	r, ok := a.tree.Reveal(id)
+	if !ok {
+		return false
+	}
+	h := &testHost{}
+	p := image.Pt(int(r.X0+r.X1)/2, int(r.Y0+r.Y1)/2)
+	a.event(h, input.Mouse{Kind: input.MouseDown, Button: input.ButtonLeft, X: p.X, Y: p.Y})
+	a.event(h, input.Mouse{Kind: input.MouseUp, Button: input.ButtonLeft, X: p.X, Y: p.Y})
+	return true
+}

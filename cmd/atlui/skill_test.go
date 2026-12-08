@@ -95,3 +95,11 @@ func TestSkillExamplesRun(t *testing.T) {
 		t.Fatal("no example ran")
 	}
 }
+
+// The examples' tests pass, as atlui test runs them.
+func TestExampleTests(t *testing.T) {
+	var out strings.Builder
+	if err := runTests([]string{"--no-atlantis", "../../examples"}, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+}

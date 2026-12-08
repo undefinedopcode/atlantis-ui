@@ -73,9 +73,37 @@ func newScript(args []string, out io.Writer) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "wrote %s (%s). Run it: atlui %s\n", file, *kind, file)
+	// A test beside it, unless there's one: atlui test runs it.
+	testFile := strings.TrimSuffix(file, ".lua") + "_test.lua"
+	tf, err := os.OpenFile(testFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err == nil {
+		_, err = tf.WriteString(strings.NewReplacer("{{NAME}}", luaText(title), "{{FILE}}", luaText(filepath.Base(file))).Replace(testTemplate))
+		if e := tf.Close(); err == nil {
+			err = e
+		}
+		if err != nil {
+			return err
+		}
+	} else {
+		testFile = ""
+	}
+	fmt.Fprintf(out, "wrote %s (%s). Run it: atlui --watch %s\n", file, *kind, file)
+	if testFile != "" {
+		fmt.Fprintf(out, "wrote %s. Test it: atlui test %s\n", testFile, testFile)
+	}
 	return nil
 }
+
+// testTemplate is a new script's first test: it starts, showing its name.
+const testTemplate = `-- atlui test drives the app without a terminal: click by id or text,
+-- type, press keys, wait (on a simulated clock), and check what shows.
+local test = require("test")
+
+test("starts", function()
+  local app = test.open("{{FILE}}", {allow = true})
+  test.ok(app:has("{{NAME}}"), "the title shows")
+end)
+`
 
 // luaText makes s safe inside a Lua string in quotes.
 func luaText(s string) string {

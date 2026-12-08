@@ -1,7 +1,8 @@
 // atlui runs a UI written in Lua in this terminal pane, drawn with Kitty
 // graphics.
 //
-//	atlui [--unsafe] [--log FILE] [--no-atlantis] app.lua   (flags may follow it)
+//	atlui [--unsafe] [--log FILE] [--no-atlantis] [--watch] app.lua   (flags may follow it)
+//	atlui test [FILE|DIR...]         run *_test.lua files: apps driven without a terminal
 //	atlui new NAME [--kind app|dashboard|tool]   start a script
 //	atlui --png out.png app.lua      paint a 120×40 pane and quit
 //	  (--png-size 80x24 for another; --png-wait 2s for after its timers)
@@ -48,6 +49,18 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "test" {
+		if err := runTests(os.Args[2:], os.Stdout); err != nil {
+			if err == errTestsFailed {
+				os.Exit(1)
+			}
+			if err == flag.ErrHelp {
+				os.Exit(2)
+			}
+			fail(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "new" {
 		if err := newScript(os.Args[2:], os.Stdout); err != nil {
 			fail(err)
@@ -61,9 +74,11 @@ func main() {
 	atlCmd := flag.String("atlantis-cmd", os.Getenv("ATLUI_ATLANTIS"), "the command the atlantis module runs ($ATLUI_ATLANTIS; default: the pane's server's, from $REX_BIN_DIR, else atlantis)")
 	shot := flag.String("png", "", "paint one frame of a pane (9x18 cells) to this PNG and quit")
 	shotSize := flag.String("png-size", "120x40", "--png's pane, in cells: COLSxROWS")
+	watch := flag.Bool("watch", false, "load the script again when it, or a .lua file beside it, is saved")
 	shotWait := flag.Duration("png-wait", 0, "--png the UI as it is this long after it starts (2s, 500ms): its timers run on a simulated clock, background calls are waited for")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua [args...]")
+		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--watch] [--png FILE] app.lua [args...]")
+		fmt.Fprintln(os.Stderr, "       atlui test [FILE.lua|DIR ...]   drive apps from *_test.lua files, without a terminal")
 		fmt.Fprintln(os.Stderr, "       atlui new NAME [--kind app|dashboard|tool]")
 		fmt.Fprintln(os.Stderr, "       atlui skill install|uninstall|status   a skill for coding agents on building these")
 		fmt.Fprintln(os.Stderr, "       atlui --version")
@@ -84,8 +99,21 @@ func main() {
 		defer f.Close()
 		log = f
 	}
-	app, err := luaui.Load(script, luaui.Options{Unsafe: *unsafe, Log: log, NoAtlantis: *noAtl, AtlantisCmd: *atlCmd,
-		DefaultTheme: *theme == "default", Args: args[1:]})
+	opts := luaui.Options{Unsafe: *unsafe, Log: log, NoAtlantis: *noAtl, AtlantisCmd: *atlCmd,
+		DefaultTheme: *theme == "default", Args: args[1:]}
+	if *watch {
+		if *shot != "" {
+			fail(fmt.Errorf("--watch is for a pane, not --png"))
+		}
+		w := newWatcher(script, opts)
+		defer w.Close()
+		reportResume(os.Stdout, script, args[1:])
+		if err := host.Run(w, host.Options{}); err != nil {
+			fail(err)
+		}
+		return
+	}
+	app, err := luaui.Load(script, opts)
 	if err != nil {
 		fail(err)
 	}
