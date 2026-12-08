@@ -6,6 +6,7 @@ package surface
 import (
 	"bytes"
 	"fmt"
+	"hash/maphash"
 	"image"
 	"io"
 
@@ -29,6 +30,9 @@ type tile struct {
 	col, row int             // its top left cell
 	r        image.Rectangle // the pixels it covers
 	dirty    bool
+	// sent is a hash of the pixels last sent (0: none, or not to be
+	// trusted): a dirty tile repainted the same isn't sent again.
+	sent uint64
 }
 
 // Surface is a framebuffer and its tiles. It isn't safe for concurrent use.
@@ -89,10 +93,12 @@ func (s *Surface) Invalidate(r image.Rectangle) {
 	}
 }
 
-// InvalidateAll marks every tile, as after the client dropped the images.
+// InvalidateAll marks every tile, as after the client dropped the
+// images: each is sent again, changed or not.
 func (s *Surface) InvalidateAll() {
 	for i := range s.tiles {
 		s.tiles[i].dirty = true
+		s.tiles[i].sent = 0
 	}
 }
 
@@ -108,9 +114,14 @@ func (s *Surface) Dirty() []image.Rectangle {
 	return rs
 }
 
+// tileSeed hashes tiles' pixels.
+var tileSeed = maphash.MakeSeed()
+
 // Stats are what one Flush sent.
 type Stats struct {
 	Tiles, Bytes int
+	// Same is how many dirty tiles were left out, painted as they were.
+	Same int
 }
 
 // Flush writes the dirty tiles to w as one synchronized update and marks
@@ -129,9 +140,15 @@ func (s *Surface) Flush(w io.Writer) (Stats, error) {
 			continue
 		}
 		s.pack(t.r)
+		t.dirty = false
+		if h := maphash.Bytes(tileSeed, s.pix) | 1; h == t.sent {
+			st.Same++
+			continue
+		} else {
+			t.sent = h
+		}
 		fmt.Fprintf(&s.frame, "\x1b[%d;%dH", t.row+1, t.col+1)
 		s.enc.Place(t.id, kitty.RGBA, t.r.Dx(), t.r.Dy(), s.pix)
-		t.dirty = false
 		st.Tiles++
 	}
 	s.frame.WriteString("\x1b[?2026l")

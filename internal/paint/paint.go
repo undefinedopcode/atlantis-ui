@@ -102,13 +102,70 @@ func mix(a, b color.RGBA, t float32) color.RGBA {
 // blend draws c (straight alpha) over the pixel p with coverage cov.
 // The surface is opaque, so p's alpha stays 255.
 func blend(p []byte, c color.RGBA, cov float32) {
-	a := cov * float32(c.A) / 255
-	if a >= 1 {
+	a := uint32(cov*float32(c.A) + 0.5)
+	if a >= 255 {
 		p[0], p[1], p[2], p[3] = c.R, c.G, c.B, 255
 		return
 	}
-	l := func(dst, src uint8) uint8 { return uint8(float32(dst) + (float32(src)-float32(dst))*a + 0.5) }
-	p[0], p[1], p[2], p[3] = l(p[0], c.R), l(p[1], c.G), l(p[2], c.B), 255
+	blendA(p, c, a)
+}
+
+// Blend draws c (straight alpha) over the pixel p with coverage cov.
+func Blend(p []byte, c color.RGBA, cov float32) { blend(p, c, cov) }
+
+// blendA draws c over p at alpha a, 0 to 255.
+func blendA(p []byte, c color.RGBA, a uint32) {
+	na := 255 - a
+	p[0] = uint8((uint32(p[0])*na + uint32(c.R)*a + 127) / 255)
+	p[1] = uint8((uint32(p[1])*na + uint32(c.G)*a + 127) / 255)
+	p[2] = uint8((uint32(p[2])*na + uint32(c.B)*a + 127) / 255)
+	p[3] = 255
+}
+
+// FillRect fills r, its edges covering pixels in part: quicker than a
+// Box for a plain rectangle.
+func FillRect(dst *image.RGBA, r Rect, c color.RGBA) {
+	if c.A == 0 || r.X1 <= r.X0 || r.Y1 <= r.Y0 {
+		return
+	}
+	clip := image.Rect(int(math.Floor(float64(r.X0))), int(math.Floor(float64(r.Y0))),
+		int(math.Ceil(float64(r.X1))), int(math.Ceil(float64(r.Y1)))).Intersect(dst.Bounds())
+	if clip.Empty() {
+		return
+	}
+	over := func(i int, lo, hi float32) float32 {
+		return max(min(float32(i+1), hi)-max(float32(i), lo), 0)
+	}
+	// A row of the interior at full coverage, to copy when opaque.
+	var row []byte
+	if c.A == 255 {
+		row = make([]byte, clip.Dx()*4)
+		for i := 0; i < len(row); i += 4 {
+			row[i], row[i+1], row[i+2], row[i+3] = c.R, c.G, c.B, 255
+		}
+	}
+	for y := clip.Min.Y; y < clip.Max.Y; y++ {
+		cy := over(y, r.Y0, r.Y1)
+		off := dst.PixOffset(clip.Min.X, y)
+		full := cy >= 1
+		for x := clip.Min.X; x < clip.Max.X; x, off = x+1, off+4 {
+			cx := over(x, r.X0, r.X1)
+			if full && cx >= 1 && row != nil {
+				// The run of whole pixels to the last one wholly in.
+				end := min(int(math.Floor(float64(r.X1))), clip.Max.X)
+				if end > x {
+					n := (end - x) * 4
+					copy(dst.Pix[off:off+n], row[:n])
+					off += n - 4
+					x = end - 1
+					continue
+				}
+			}
+			if cov := cx * cy; cov > 0 {
+				blend(dst.Pix[off:off+4], c, cov)
+			}
+		}
+	}
 }
 
 // Overlaps is whether r and o share any area.

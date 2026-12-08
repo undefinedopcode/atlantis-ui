@@ -29,6 +29,7 @@ Next to this file:
   | files and folders, code, markdown | `tree.lua`, `code.lua`, `markdown.lua` |
   | atlantis sessions and terminals | `sessions.lua` |
   | the small widgets | `widgets.lua` |
+  | drawing your own: shapes, sprites, animation, the pointer | `aquarium.lua` |
 
 ## How to work
 
@@ -109,6 +110,17 @@ ui.after(0, load)                        -- first load: after the start
 - **Colours**: theme names (`fg`, `dim`, `accent`, `warning`, ...), ANSI
   names (`red`, `bright_blue`) or `#rrggbb`. The theme follows the
   terminal's colours, live: don't paint your own backgrounds.
+- **Drawing your own**: when no widget fits (a board, a scene,
+  anything that moves), use `ui.canvas{id = ..., grow = 1, animate =
+  true, draw = function(c) ... end, on_press = function(x, y) end}`,
+  not stacks of boxes and labels. `c` draws in the canvas's pixels:
+  `clear`, `rect`, `circle`, `path`, `line`, `text`, `sprite`, and
+  `push`/`translate`/`rotate`/`scale`/`pop`; `c.width`, `c.height`,
+  `c.time`, `c.dt`. Sprites are pixel art (`ui.sprite{"..#..", ...,
+  palette = {["#"] = "#4a9"}}`, frames too) or a sheet (`src`), made
+  once at the top. Keep the scene's state outside `draw`, move things by
+  `c.dt`, and check it with `--png-wait` (frames run on the simulated
+  clock too). reference.md has every option.
 - **Remembering** what the user arranged (tabs, filters, divider
   positions): `local prefs = require("store").keep("prefs", {tab = 1})`,
   then use `prefs` as a table; it's saved when it changes.

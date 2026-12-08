@@ -82,6 +82,8 @@ type Node struct {
 	// TreeItems are a tree's items, Tree its callbacks.
 	TreeItems []*TreeItem
 	Tree      TreeHandlers
+	// Canvas is a canvas's drawing and callbacks (canvas.go).
+	Canvas *Canvas
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -220,6 +222,7 @@ type box struct {
 	codeLines   *box       // a code view's lines box
 	logLines    *box       // a log's lines box
 	header      *box       // a table's header grid, or a table row's table's
+	drawing     *Drawing   // a canvas's, for its size
 }
 
 // inputState is an input's text and cursor, kept by key.
@@ -295,6 +298,8 @@ type Tree struct {
 	// (or a donut's share) under it, -1 for none.
 	chartKey   string
 	chartPoint int
+	// canvasPress is the canvas pressed on, until the release.
+	canvasPress string
 	chartAt    image.Point // where the pointer entered the hovered item
 	// hoverRich and hoverLink are the rich text and link under the
 	// pointer.
@@ -415,7 +420,13 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 			delete(t.logs, k)
 		}
 	}
+	if t.canvasPress != "" && t.byKey[t.canvasPress] == nil {
+		t.canvasPress = ""
+	}
 	for _, b := range t.boxes {
+		if b.n.Canvas != nil {
+			t.drawCanvas(b)
+		}
 		b.sig = t.signature(b)
 	}
 	return t.diff(old)
@@ -551,6 +562,8 @@ func (t *Tree) signature(b *box) uint64 {
 		}
 	case "sparkline":
 		fmt.Fprint(h, b.n.Values, p.Range)
+	case "canvas":
+		fmt.Fprint(h, canvasSum(b))
 	case "select":
 		fmt.Fprint(h, b.n.Items, or(p.Selected, -1), p.Placeholder, t.open == b.key)
 	}
@@ -703,6 +716,8 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	case "image":
 		b.picture = t.picture(n.Props.Src)
 		ln.Measure = measureImage(b.picture)
+	case "canvas":
+		ln.Measure = measureCanvas
 	case "table":
 		s.Direction = layout.Column
 		s.Grow = 1
@@ -1083,6 +1098,8 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		}
 	case "image":
 		t.paintImage(dst, b)
+	case "canvas":
+		t.paintCanvas(dst, b)
 	case "tablerow":
 		t.paintRow(dst, b, in)
 	case "loglines":
@@ -1617,6 +1634,15 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			key := t.drag.key
 			t.drag = nil
 			return t.restate(key), nil
+		}
+	}
+	if ck, ok := canvasKind(kind, button); ok {
+		handled, call := t.canvasPointer(ck, p)
+		if handled {
+			return nil, call
+		}
+		if call != nil { // a move: and the rest, as for any
+			defer func() { click = chain(click, call) }()
 		}
 	}
 	if kind == input.MouseDown && button == input.ButtonLeft {

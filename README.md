@@ -197,6 +197,32 @@ the table is narrower than its width.
   first text it has), `numbers`, `follow`. A click or drag selects
   lines (shift+Up and shift+Down move the end), which stay selected as
   lines come and go or the filter changes; ctrl+c copies them, Esc lets go
+- `canvas`: the script draws it, in its own pixels from its top left:
+  `draw = function(c) ... end` is called with its size once it's laid
+  out, and again every frame with `animate = true` (`fps`, 30; at most
+  60), only while it shows. `c.width`, `c.height`, `c.time` (seconds
+  since atlui started) and `c.dt` (since this canvas was last drawn);
+  `c:clear(color)`, `c:rect(x, y, w, h, opts)`, `c:circle(x, y, r,
+  opts)`, `c:path({x1, y1, x2, y2, ...}, opts)` (any shape; `closed`),
+  where opts are `fill`, `stroke`, `width`, `radius` (a rect's corners)
+  and `alpha`, and a shape with neither colour is filled with `fg`;
+  `c:line(x1, y1, x2, y2, {color, width})`, `c:text(x, y, text, {color,
+  size, bold, mono, align = "center"|"right", valign = "middle"|"bottom"})`,
+  `c:measure(text, opts)` (its width and height), `c:sprite(s, x, y,
+  {frame, scale, flip, flip_y, angle, center, alpha})`, and `c:push()`,
+  `c:translate(x, y)`, `c:rotate(radians)`, `c:scale(sx, sy)`,
+  `c:pop()`. `on_press(x, y)`, `on_drag`, `on_release` (a press is
+  followed off the canvas too) and `on_move` give the pointer in its
+  pixels. It's 200 pixels high unless `height` says. Only what changed
+  is repainted and sent
+- `ui.sprite{...}` makes a sprite for canvases (not a node): pixel art
+  as rows of characters, `"."` and `" "` clear, with `palette =
+  {["#"] = "#4a9", o = "fg"}` (colours as nodes take them, fixed when
+  it's made), or `frames = {{rows...}, {rows...}}` for several; or
+  `src = "sheet.png"` (beside the script) cut into `frame_width` ×
+  `frame_height` frames, left to right, then down. Drawn by nearest
+  pixel, so pixel art stays sharp at any `scale`. `s.width`, `s.height`,
+  `s.frames`. Make sprites once, at the script's top, not in `draw`
 
 Colours are `#rrggbb`, the theme's (`fg`, `dim`, `accent`, `warning`,
 …), or the terminal's ANSI ones: `red`, `green`, `yellow`, `blue`,
@@ -302,7 +328,8 @@ smaller widgets, `examples/charts.lua` the charts,
 a markdown reader, `examples/form.lua` a form with validation, `examples/git.lua` a repository's changes, diffs and commits (through `exec`), `examples/app.lua` an app's frame (splits, dialogs, commands and the
 palette), `examples/graph.lua` graphs (a service map, a pipeline, a
 network, and a Go module's packages), `examples/status.lua` stat tiles, badges and toasts, `examples/viz.lua` a heatmap, a treemap of a folder's
-disk use and a timeline.
+disk use and a timeline, `examples/aquarium.lua` an animated canvas
+with sprites (click to feed the fish).
 
 `require("atlantis")` reaches the server the pane belongs to
 (`$REX_SERVER`), through its command line: `rex` or `atlantis` from

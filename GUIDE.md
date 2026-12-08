@@ -65,6 +65,30 @@ Look at it small: `atlui --png small.png --png-size 50x20 app.lua`. Add
 `--png-wait 2s` to see it after its timers have run (on a simulated
 clock) and what they started has come back; a script error exits 1.
 
+## Drawing your own
+
+When no widget fits (a game board, a diagram of your own, something
+silly that moves), draw it:
+
+```lua
+local ship = ui.sprite{".#.", "###", "#.#", palette = {["#"] = "accent"}}
+local x = 0
+
+ui.canvas{id = "space", grow = 1, animate = true,
+  draw = function(c)
+    x = (x + 60 * c.dt) % c.width          -- move by time, not by frames
+    c:clear("#05060a")
+    c:circle(c.width - 40, 40, 20, {fill = "#ffd27a"})
+    c:sprite(ship, x, c.height / 2, {scale = 6, center = true})
+  end,
+  on_press = function(px, py) x = px end}
+```
+
+`draw` is called whenever the canvas is laid out and, with `animate`,
+every frame, so keep the state outside it and move things by `c.dt`.
+`examples/aquarium.lua` has sprites with frames, paths, alpha and the
+pointer.
+
 ## Data
 
 - **Files**: `require("fs")` lists and reads, under paths named on the

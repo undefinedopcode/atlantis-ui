@@ -16,7 +16,7 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog", "textarea", "number", "slider", "date", "radio", "field"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog", "textarea", "number", "slider", "date", "radio", "field", "canvas"}
 
 // textTypes take a string as their first item: their text.
 var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "dialog": true, "field": true, "badge": true, "stat": true, "button": true, "card": true}
@@ -101,6 +101,11 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 	}
 	if n.Type == "graph" {
 		if err := a.graphNode(n, t, where); err != nil {
+			return nil, err
+		}
+	}
+	if n.Type == "canvas" {
+		if err := a.canvasNode(n, t, where); err != nil {
 			return nil, err
 		}
 	}
@@ -254,7 +259,8 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
-		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "groups", "on_group", "layout", "flow", "directed", "on_close", "on_resize", "step":
+		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "groups", "on_group", "layout", "flow", "directed", "on_close", "on_resize", "step",
+		"draw", "animate", "fps", "on_press", "on_release", "on_drag", "on_move":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":

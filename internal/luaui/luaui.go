@@ -61,30 +61,36 @@ type Options struct {
 
 // App is a loaded script, ready for host.Run.
 type App struct {
-	palette       ui.Palette
-	scriptTheme   *lua.LTable // ui.run's theme, applied over the terminal's
-	termTheme     bool
-	dir           string // the script's
-	L             *lua.LState
-	tree          *ui.Tree
-	opts          Options
-	render        *lua.LFunction
-	onKey         *lua.LFunction
-	h             *host.Host
-	geo           surface.Geometry
-	timers        []func()  // started when the host is
-	clock         *simClock // Snapshot's, while it runs timers
-	toasts        []*toast
-	path          string // the script's
-	perms         perms
-	loaded        bool     // its top has run
-	afterAnswer   []func() // ui.after timers that fired while asking
-	approvalsFile string
-	store         *store
-	kept          []*kept
-	commands      lua.LValue // ui.run's: a list, or a function giving one
-	pal           *palette   // the command palette, while it shows
-	atl           *atlantisMod
+	palette     ui.Palette
+	scriptTheme *lua.LTable // ui.run's theme, applied over the terminal's
+	termTheme   bool
+	dir         string // the script's
+	L           *lua.LState
+	tree        *ui.Tree
+	opts        Options
+	render      *lua.LFunction
+	onKey       *lua.LFunction
+	h           *host.Host
+	geo         surface.Geometry
+	timers      []func()  // started when the host is
+	clock       *simClock // Snapshot's, while it runs timers
+	// Canvases: when the app started (their time), when each was last
+	// drawn (by key), their metatables, and whether a frame is coming.
+	started            time.Time
+	lastDraw           map[string]float64
+	canvasMT, spriteMT *lua.LTable
+	frameSoon          bool
+	toasts             []*toast
+	path               string // the script's
+	perms              perms
+	loaded             bool     // its top has run
+	afterAnswer        []func() // ui.after timers that fired while asking
+	approvalsFile      string
+	store              *store
+	kept               []*kept
+	commands           lua.LValue // ui.run's: a list, or a function giving one
+	pal                *palette   // the command palette, while it shows
+	atl                *atlantisMod
 	// post runs a function on the UI loop, from any goroutine (the
 	// host's Post, once it runs).
 	post     func(func())
@@ -101,7 +107,7 @@ func Load(path string, o Options) (*App, error) {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
-	a := &App{tree: ui.New(), opts: o, termTheme: !o.DefaultTheme}
+	a := &App{tree: ui.New(), opts: o, termTheme: !o.DefaultTheme, started: time.Now(), lastDraw: map[string]float64{}}
 	a.tree.Refresh = func() { // a select opened or closed: render again
 		if a.L != nil {
 			a.rerender()
@@ -237,6 +243,7 @@ func (a *App) module(L *lua.LState) int {
 		}))
 	}
 	fn := func(f lua.LGFunction) *lua.LFunction { return L.NewFunction(f) }
+	m.RawSetString("sprite", fn(a.spriteFn))
 	m.RawSetString("run", fn(func(L *lua.LState) int {
 		switch v := L.Get(1).(type) {
 		case *lua.LFunction:
@@ -462,12 +469,18 @@ func (a *App) rerender() {
 	if a.pal != nil && a.errMsg == "" {
 		a.tree.Dialogs = []*ui.Node{a.paletteNode()}
 	}
+	failed := a.errMsg != ""
 	dirty := a.tree.Set(root)
 	if a.h != nil {
 		for _, r := range dirty {
 			a.h.Invalidate(r)
 		}
 	}
+	if !failed && a.errMsg != "" { // a canvas's draw failed: show it
+		a.rerender()
+		return
+	}
+	a.animate()
 }
 
 // Resize implements host.App.
