@@ -29,4 +29,11 @@ func TestUnchangedTilesSkipped(t *testing.T) {
 	if st, _ = s.Flush(io.Discard); st.Tiles != all {
 		t.Fatalf("after InvalidateAll: sent %d of %d", st.Tiles, all)
 	}
+	s.Resend()
+	if d := s.Dirty(); len(d) != 0 || !s.Pending() {
+		t.Fatalf("Resend asks for a repaint of %v", d)
+	}
+	if st, _ = s.Flush(io.Discard); st.Tiles != all {
+		t.Fatalf("after Resend: sent %d of %d", st.Tiles, all)
+	}
 }

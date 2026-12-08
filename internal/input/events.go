@@ -114,6 +114,10 @@ type Resize struct{ W, H int }
 // protocol query, so it can be asked to disambiguate keys.
 type KeyboardEnhanced struct{}
 
+// ModeReport is the terminal's answer to DECRQM (CSI ? mode $ p): Value
+// 0 is a mode it doesn't know; 1 or 3 set; 2 or 4 reset.
+type ModeReport struct{ Mode, Value int }
+
 // Focus is a focus report (mode 1004): the pane gained or lost focus.
 type Focus struct{ In bool }
 
@@ -137,6 +141,7 @@ func (Mouse) isEvent()            {}
 func (Paste) isEvent()            {}
 func (Resize) isEvent()           {}
 func (KeyboardEnhanced) isEvent() {}
+func (ModeReport) isEvent()       {}
 
 var keyNames = map[KeyCode]string{
 	KeyEnter: "Enter", KeyTab: "Tab", KeyBackTab: "BackTab", KeyBackspace: "Backspace", KeyEsc: "Esc",

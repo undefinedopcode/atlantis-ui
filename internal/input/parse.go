@@ -175,6 +175,15 @@ func parseCSI(buf []byte) (Event, int) {
 		if v, ok := strings.CutPrefix(params, "?997;"); ok && final == 'n' {
 			return SchemeChanged{Dark: v == "1"}, n
 		}
+		if v, ok := strings.CutSuffix(params[1:], "$"); ok && final == 'y' { // DECRPM
+			if m, val, ok := strings.Cut(v, ";"); ok {
+				mi, err1 := strconv.Atoi(m)
+				vi, err2 := strconv.Atoi(val)
+				if err1 == nil && err2 == nil {
+					return ModeReport{Mode: mi, Value: vi}, n
+				}
+			}
+		}
 		return nil, n // device attributes and other replies
 	}
 

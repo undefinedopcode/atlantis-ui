@@ -735,10 +735,8 @@ func (a *App) animate() {
 			a.rerender()
 			return
 		}
-		if a.h != nil {
-			for _, r := range dirty {
-				a.h.Invalidate(r)
-			}
+		for _, r := range dirty {
+			a.invalidate(r)
 		}
 		a.animate()
 	})

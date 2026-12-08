@@ -291,9 +291,7 @@ func (a *App) paletteKey(k input.Key) bool {
 		p.sel = min(max(p.sel+step, 0), n-1)
 		a.rerender()
 		for _, r := range a.tree.RevealID(fmt.Sprintf("__palette.%d", p.sel)) {
-			if a.h != nil {
-				a.h.Invalidate(r)
-			}
+			a.invalidate(r)
 		}
 	}
 	return true

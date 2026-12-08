@@ -30,6 +30,9 @@ type tile struct {
 	col, row int             // its top left cell
 	r        image.Rectangle // the pixels it covers
 	dirty    bool
+	// damage is what of it must be painted again (within r): the
+	// rest of Img is as it was, so only it is.
+	damage image.Rectangle
 	// sent is a hash of the pixels last sent (0: none, or not to be
 	// trusted): a dirty tile repainted the same isn't sent again.
 	sent uint64
@@ -77,18 +80,21 @@ func (s *Surface) Resize(geo Geometry) {
 		for col := 0; col < geo.Cols; col += tc {
 			r := image.Rect(col*geo.CellW, row*geo.CellH,
 				min(col+tc, geo.Cols)*geo.CellW, min(row+tr, geo.Rows)*geo.CellH)
-			s.tiles = append(s.tiles, tile{id: id, col: col, row: row, r: r, dirty: true})
+			s.tiles = append(s.tiles, tile{id: id, col: col, row: row, r: r, dirty: true, damage: r})
 			id++
 		}
 	}
 	s.clear = true
 }
 
-// Invalidate marks the tiles r touches to be sent again.
+// Invalidate says r must be painted again, and the tiles it touches sent
+// again.
 func (s *Surface) Invalidate(r image.Rectangle) {
 	for i := range s.tiles {
-		if s.tiles[i].r.Overlaps(r) {
-			s.tiles[i].dirty = true
+		t := &s.tiles[i]
+		if t.r.Overlaps(r) {
+			t.dirty = true
+			t.damage = t.damage.Union(t.r.Intersect(r))
 		}
 	}
 }
@@ -98,17 +104,37 @@ func (s *Surface) Invalidate(r image.Rectangle) {
 func (s *Surface) InvalidateAll() {
 	for i := range s.tiles {
 		s.tiles[i].dirty = true
+		s.tiles[i].damage = s.tiles[i].r
 		s.tiles[i].sent = 0
 	}
 }
 
-// Dirty gives the rectangles of the tiles to be sent: what must be
-// repainted before Flush.
+// Resend marks every tile to be sent again as it is, as after the client
+// dropped the images: nothing is repainted.
+func (s *Surface) Resend() {
+	for i := range s.tiles {
+		s.tiles[i].dirty = true
+		s.tiles[i].sent = 0
+	}
+}
+
+// Pending says whether a tile is to be sent (repainted or not).
+func (s *Surface) Pending() bool {
+	for _, t := range s.tiles {
+		if t.dirty {
+			return true
+		}
+	}
+	return false
+}
+
+// Dirty gives what must be repainted before Flush: within each tile to
+// be sent, what changed.
 func (s *Surface) Dirty() []image.Rectangle {
 	var rs []image.Rectangle
 	for _, t := range s.tiles {
-		if t.dirty {
-			rs = append(rs, t.r)
+		if t.dirty && !t.damage.Empty() {
+			rs = append(rs, t.damage)
 		}
 	}
 	return rs
@@ -139,8 +165,8 @@ func (s *Surface) Flush(w io.Writer) (Stats, error) {
 		if !t.dirty {
 			continue
 		}
-		s.pack(t.r)
-		t.dirty = false
+		f := s.pack(t.r)
+		t.dirty, t.damage = false, image.Rectangle{}
 		if h := maphash.Bytes(tileSeed, s.pix) | 1; h == t.sent {
 			st.Same++
 			continue
@@ -148,7 +174,7 @@ func (s *Surface) Flush(w io.Writer) (Stats, error) {
 			t.sent = h
 		}
 		fmt.Fprintf(&s.frame, "\x1b[%d;%dH", t.row+1, t.col+1)
-		s.enc.Place(t.id, kitty.RGBA, t.r.Dx(), t.r.Dy(), s.pix)
+		s.enc.Place(t.id, f, t.r.Dx(), t.r.Dy(), s.pix)
 		st.Tiles++
 	}
 	s.frame.WriteString("\x1b[?2026l")
@@ -160,9 +186,26 @@ func (s *Surface) Flush(w io.Writer) (Stats, error) {
 	return st, err
 }
 
-// pack copies r's pixels out of Img, row after row.
-func (s *Surface) pack(r image.Rectangle) {
-	rowBytes := r.Dx() * 4
+// pack copies r's pixels out of Img, row after row: as RGB when they're
+// all opaque (a quarter fewer bytes to compress, send and convert),
+// else RGBA.
+func (s *Surface) pack(r image.Rectangle) kitty.Format {
+	opaque := true
+	for y := r.Min.Y; y < r.Max.Y && opaque; y++ {
+		off := s.Img.PixOffset(r.Min.X, y)
+		row := s.Img.Pix[off : off+r.Dx()*4]
+		for i := 3; i < len(row); i += 4 {
+			if row[i] != 255 {
+				opaque = false
+				break
+			}
+		}
+	}
+	bpp := 4
+	if opaque {
+		bpp = 3
+	}
+	rowBytes := r.Dx() * bpp
 	n := rowBytes * r.Dy()
 	if cap(s.pix) < n {
 		s.pix = make([]byte, n)
@@ -170,6 +213,17 @@ func (s *Surface) pack(r image.Rectangle) {
 	s.pix = s.pix[:n]
 	for y := 0; y < r.Dy(); y++ {
 		off := s.Img.PixOffset(r.Min.X, r.Min.Y+y)
-		copy(s.pix[y*rowBytes:], s.Img.Pix[off:off+rowBytes])
+		if !opaque {
+			copy(s.pix[y*rowBytes:], s.Img.Pix[off:off+rowBytes])
+			continue
+		}
+		src, dst := s.Img.Pix[off:off+r.Dx()*4], s.pix[y*rowBytes:(y+1)*rowBytes]
+		for i, j := 0, 0; j < len(dst); i, j = i+4, j+3 {
+			dst[j], dst[j+1], dst[j+2] = src[i], src[i+1], src[i+2]
+		}
 	}
+	if opaque {
+		return kitty.RGB
+	}
+	return kitty.RGBA
 }

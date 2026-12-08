@@ -56,10 +56,24 @@ func (b Box) Draw(dst *image.RGBA, r Rect) {
 	cx, cy := (r.X0+r.X1)/2, (r.Y0+r.Y1)/2
 	hw, hh := (r.X1-r.X0)/2, (r.Y1-r.Y0)/2
 	rad := min(b.Radius, hw, hh)
+	// The core: pixels far enough inside (past the corners' radius and
+	// the border, and a pixel more for rounding) that they're the fill,
+	// wholly covered. Painted without the distance field.
+	m := max(rad, b.BorderW+0.5) + 1
+	var core image.Rectangle // image.Rect would swap a backwards one's edges
+	core.Min = image.Pt(int(math.Ceil(float64(cx-hw+m))), int(math.Ceil(float64(cy-hh+m))))
+	core.Max = image.Pt(int(math.Floor(float64(cx+hw-m))), int(math.Floor(float64(cy+hh-m))))
+	core = core.Intersect(clip) // empty if backwards
 	for y := clip.Min.Y; y < clip.Max.Y; y++ {
 		py := float32(y) + 0.5 - cy
 		off := dst.PixOffset(clip.Min.X, y)
 		for x := clip.Min.X; x < clip.Max.X; x, off = x+1, off+4 {
+			if y >= core.Min.Y && y < core.Max.Y && x == core.Min.X {
+				fillSpan(dst.Pix[off:off+4*core.Dx()], b.Fill)
+				x += core.Dx() - 1
+				off += 4 * (core.Dx() - 1)
+				continue
+			}
 			d := roundBox(float32(x)+0.5-cx, py, hw, hh, rad)
 			outer := coverage(d)
 			if outer == 0 {
@@ -72,6 +86,20 @@ func (b Box) Draw(dst *image.RGBA, r Rect) {
 			}
 			blend(dst.Pix[off:off+4], c, outer)
 		}
+	}
+}
+
+// fillSpan draws c over a run of pixels, wholly covered: as blend with
+// coverage 1 does each.
+func fillSpan(p []byte, c color.RGBA) {
+	if c.A == 255 {
+		for i := 0; i < len(p); i += 4 {
+			p[i], p[i+1], p[i+2], p[i+3] = c.R, c.G, c.B, 255
+		}
+		return
+	}
+	for i := 0; i < len(p); i += 4 {
+		blendA(p[i:i+4], c, uint32(c.A))
 	}
 }
 

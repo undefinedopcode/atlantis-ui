@@ -83,6 +83,7 @@ type App struct {
 	lastDraw           map[string]float64
 	terms              map[string]*termSource // terminal nodes' sources
 	menuKeys           map[string]func()      // shown menus' items' keys, this render
+	onDirty            func(image.Rectangle)  // without a host: told what changed (tests)
 	onFiles            *lua.LFunction         // ui.run's: files dropped on the pane
 	dropped            []string               // files dropped: readable, as if named on the command line
 	canvasMT, spriteMT *lua.LTable
@@ -455,9 +456,7 @@ func (a *App) rerender() {
 	if a.perms.state == permAsking {
 		a.tree.Toasts, a.tree.Dialogs = nil, nil
 		for _, r := range a.tree.Set(a.gateNode()) {
-			if a.h != nil {
-				a.h.Invalidate(r)
-			}
+			a.invalidate(r)
 		}
 		return
 	}
@@ -490,10 +489,8 @@ func (a *App) rerender() {
 	failed := a.errMsg != ""
 	dirty := a.tree.Set(root)
 	a.sweepTerms()
-	if a.h != nil {
-		for _, r := range dirty {
-			a.h.Invalidate(r)
-		}
+	for _, r := range dirty {
+		a.invalidate(r)
 	}
 	if !failed && a.errMsg != "" { // a canvas's draw failed: show it
 		a.rerender()
@@ -782,4 +779,14 @@ func (a *App) Click(id string) bool {
 	a.event(h, input.Mouse{Kind: input.MouseDown, Button: input.ButtonLeft, X: p.X, Y: p.Y})
 	a.event(h, input.Mouse{Kind: input.MouseUp, Button: input.ButtonLeft, X: p.X, Y: p.Y})
 	return true
+}
+
+// invalidate says r must be painted again: to the host, or onDirty.
+func (a *App) invalidate(r image.Rectangle) {
+	switch {
+	case a.h != nil:
+		a.h.Invalidate(r)
+	case a.onDirty != nil:
+		a.onDirty(r)
+	}
 }

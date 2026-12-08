@@ -95,3 +95,13 @@ func TestKeyNames(t *testing.T) {
 		}
 	}
 }
+
+func TestModeReport(t *testing.T) {
+	ev, n := parseCSI([]byte("\x1b[?1016;2$y"))
+	if ev != (ModeReport{Mode: 1016, Value: 2}) || n != 11 {
+		t.Fatalf("%#v %d", ev, n)
+	}
+	if ev, _ := parseCSI([]byte("\x1b[?1016;0$y")); ev != (ModeReport{Mode: 1016, Value: 0}) {
+		t.Fatalf("%#v", ev)
+	}
+}

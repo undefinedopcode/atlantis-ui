@@ -70,7 +70,7 @@ var (
 		"\x1b[?2004h" + // bracketed paste
 		colourQueries +
 		"\x1b[?u\x1b[c" // the kitty keyboard protocol? (answered before device attributes)
-	leaveSeq = "\x1b[?2004l\x1b[?2031l\x1b[?1004l" +
+	leaveSeq = "\x1b[?1016l\x1b[?2004l\x1b[?2031l\x1b[?1004l" +
 		"\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l" +
 		"\x1b[?25h\x1b[?1049l"
 	// fallback cell size when the terminal gives none.
@@ -90,6 +90,8 @@ type Host struct {
 	quit   bool
 
 	enhanced  bool
+	// pixelMouse: mouse positions come in pixels (mode 1016), not cells.
+	pixelMouse bool
 	cellKnown bool // the cell size came from the terminal
 	cell      image.Point
 
@@ -125,6 +127,9 @@ func Run(app App, o Options) (err error) {
 		}
 	}()
 	io.WriteString(h.out, enterSeq)
+	// Pixel mouse positions (SGR-Pixels), where the terminal knows the
+	// mode: asked first, so a terminal that doesn't isn't misread.
+	io.WriteString(h.out, "\x1b[?1016$p")
 
 	g, err := h.geometry()
 	if err != nil {
@@ -210,6 +215,12 @@ func (h *Host) resize() {
 
 func (h *Host) dispatch(ev input.Event) {
 	switch e := ev.(type) {
+	case input.ModeReport:
+		if e.Mode == 1016 && e.Value >= 1 && e.Value <= 4 && !h.pixelMouse {
+			h.pixelMouse = true
+			io.WriteString(h.out, "\x1b[?1016h")
+		}
+		return
 	case input.KeyboardEnhanced:
 		if !h.enhanced {
 			h.enhanced = true
@@ -227,7 +238,7 @@ func (h *Host) dispatch(ev input.Event) {
 		if e.In {
 			// The client may have dropped the images (switching tabs,
 			// reattaching): send them all again.
-			h.surf.InvalidateAll()
+			h.surf.Resend()
 			io.WriteString(h.out, colourQueries)
 		}
 	case input.SchemeChanged:
@@ -238,8 +249,7 @@ func (h *Host) dispatch(ev input.Event) {
 
 // frame paints and sends what's dirty, at most once every MinFrame.
 func (h *Host) frame() {
-	dirty := h.surf.Dirty()
-	if len(dirty) == 0 {
+	if !h.surf.Pending() {
 		return
 	}
 	if wait := h.opts.MinFrame - time.Since(h.lastFrame); wait > 0 {
@@ -249,7 +259,7 @@ func (h *Host) frame() {
 		}
 		return
 	}
-	for _, r := range dirty {
+	for _, r := range h.surf.Dirty() {
 		h.app.Paint(h.surf.Img.SubImage(r).(*image.RGBA))
 	}
 	h.last, _ = h.surf.Flush(h.out)
@@ -266,10 +276,15 @@ func (h *Host) InvalidateAll() { h.surf.InvalidateAll() }
 // Geometry is the pane's size.
 func (h *Host) Geometry() surface.Geometry { return h.surf.Geometry() }
 
-// Point is where a mouse event happened, in surface pixels: the middle of
-// its cell.
+// Point is where a mouse event happened, in surface pixels: where the
+// terminal reports pixels (mode 1016), that pixel; else the middle of its
+// cell.
 func (h *Host) Point(m input.Mouse) image.Point {
 	g := h.surf.Geometry()
+	if h.pixelMouse { // pixels from 0 (as ghostty sends them; the parser took 1 for cells')
+		px := g.Px()
+		return image.Pt(min(max(m.X+1, 0), px.X-1), min(max(m.Y+1, 0), px.Y-1))
+	}
 	return image.Pt(m.X*g.CellW+g.CellW/2, m.Y*g.CellH+g.CellH/2)
 }
 
