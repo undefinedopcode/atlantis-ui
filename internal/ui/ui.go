@@ -300,7 +300,7 @@ type Tree struct {
 	chartPoint int
 	// canvasPress is the canvas pressed on, until the release.
 	canvasPress string
-	chartAt    image.Point // where the pointer entered the hovered item
+	chartAt     image.Point // where the pointer entered the hovered item
 	// hoverRich and hoverLink are the rich text and link under the
 	// pointer.
 	hoverRich string
