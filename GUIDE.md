@@ -142,8 +142,8 @@ It comes back when the server restarts, once a rule trusts it (README,
   false, c}`. A `nil` in the middle of a list may cut it short (Lua
   doesn't promise where a list with holes ends); `false` is left out
   cleanly.
-- A function call ending a table, after named fields, as in
-  `ui.stat{"Load", values = series()}`: put it in brackets,
-  `values = (series())`. This Lua would otherwise spread its result into
-  the table's items as well.
+- With an atlantis older than commit 4c4982c, a function call ending a
+  table after named fields, as in `ui.stat{"Load", values = series()}`,
+  also spreads its result into the table's items; brackets,
+  `values = (series())`, keep it to one value either way.
 - `print` goes to `--log FILE`, not the screen (the screen is the UI's).

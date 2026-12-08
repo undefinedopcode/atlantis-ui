@@ -56,8 +56,8 @@ ui.run{
           ui.button{paused and "Resume" or "Pause", id = "pause", on_click = function() paused = not paused end},
         },
         ui.grid{min_column = 180, gap = 12,
-          -- (A call ending a table is put in brackets: this Lua would
-          -- otherwise spread its result into the table's items too.)
+          -- (The calls are in brackets for an atlantis older than
+          -- 4c4982c, whose Lua spread a call ending a table into it.)
           ui.stat{"Load", value = now.load .. "%", delta = (delta("load")), good = "down", values = (series("load"))},
           ui.stat{"Queue", value = tostring(now.queue), delta = (delta("queue")), good = "down", values = (series("queue")), kind = "info"},
           ui.stat{"Errors", value = tostring(now.errors), delta = (delta("errors")), good = "down", values = (series("errors")), kind = "error"},

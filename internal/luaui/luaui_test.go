@@ -265,3 +265,14 @@ ui.run{theme = {warning = "#ff0000"}, render = function() return ui.label{"x", b
 		t.Fatal("a named colour isn't the terminal's")
 	}
 }
+
+// A call ending a node's table after named fields is that field's value,
+// not a child too (fixed in atlantis's gopher-lua, 4c4982c).
+func TestCallEndingTable(t *testing.T) {
+	a := load(t, `local ui = require("ui")
+local function s() return {40, 41} end
+ui.run{render = function() return ui.grid{ui.stat{"Load", value = "x", values = s()}} end}`, Options{})
+	if e := a.Err(); e != "" {
+		t.Fatal(e)
+	}
+}
