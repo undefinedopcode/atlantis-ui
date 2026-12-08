@@ -6,7 +6,8 @@ package luaui
 //	local test = require("test")
 //	test("adds one", function()
 //	  local app = test.open("counter.lua")   -- beside this file; {args, size, atlantis_cmd, allow}
-//	  app:click("add")                       -- by id, or {text = "Add"}
+//	  app:click("add")                       -- by id, or {text = "Add"}; ("x", "right")
+//	  app:hover("add")                       -- the pointer onto it (menus, tooltips)
 //	  app:type("milk"); app:key("enter")     -- into the focused node
 //	  app:wait(1000)                         -- ms on a simulated clock: timers, then background calls
 //	  test.eq(app:text("count"), "Clicked 1 times")
@@ -144,6 +145,17 @@ func RunTests(path string, out io.Writer, o Options) (TestResult, error) {
 		}
 		t.a.event(t.h, input.Mouse{Kind: input.MouseDown, Button: btn, X: p.X, Y: p.Y})
 		t.a.event(t.h, input.Mouse{Kind: input.MouseUp, Button: btn, X: p.X, Y: p.Y})
+		after(L, t)
+		return 0
+	})
+	method("hover", func(L *lua.LState) int { // the pointer moves onto it
+		t := check(L)
+		r, err := t.find(L.Get(2))
+		if err != nil {
+			L.RaiseError("hover: %s", err)
+		}
+		p := image.Pt(int(r.X0+r.X1)/2, int(r.Y0+r.Y1)/2)
+		t.a.event(t.h, input.Mouse{Kind: input.MouseMoved, X: p.X, Y: p.Y})
 		after(L, t)
 		return 0
 	})
@@ -448,6 +460,9 @@ func (t *testApp) allText() string {
 	walk(t.a.tree.Root())
 	for _, d := range t.a.tree.Dialogs {
 		walk(d)
+	}
+	for _, o := range t.a.tree.Overlays() {
+		walk(o)
 	}
 	for _, ts := range t.a.tree.Toasts {
 		b.WriteString(strings.TrimSpace(ts.Title + "\n" + ts.Text))

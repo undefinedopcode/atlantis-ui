@@ -305,7 +305,7 @@ func (a *App) shortcut(name string) bool {
 	if a.commands == nil || name == "" {
 		return false
 	}
-	if a.tree.Typing() && !strings.HasPrefix(name, "ctrl+") && !strings.HasPrefix(name, "alt+") && !strings.HasPrefix(name, "super+") {
+	if a.tree.Typing() && !isChord(name) {
 		return false
 	}
 	cmds, err := a.commandList()
@@ -331,4 +331,10 @@ func (a *App) shortcut(name string) bool {
 		}
 	}
 	return false
+}
+
+// isChord is whether a key is held with ctrl, alt or super: a shortcut
+// even while typing.
+func isChord(name string) bool {
+	return strings.HasPrefix(name, "ctrl+") || strings.HasPrefix(name, "alt+") || strings.HasPrefix(name, "super+")
 }

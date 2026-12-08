@@ -16,10 +16,10 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog", "textarea", "number", "slider", "date", "radio", "field", "canvas", "terminal"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog", "textarea", "number", "slider", "date", "radio", "field", "canvas", "terminal", "menu", "menubar"}
 
 // textTypes take a string as their first item: their text.
-var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "dialog": true, "field": true, "badge": true, "stat": true, "button": true, "card": true}
+var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "dialog": true, "field": true, "badge": true, "stat": true, "button": true, "card": true, "menubutton": true}
 
 // node converts what render returned into a ui.Node. A string is a
 // label; nil and false are left out of their parent.
@@ -114,6 +114,21 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			return nil, err
 		}
 	}
+	if n.Type == "menu" {
+		n.Type = "menubutton"
+		items, err := a.menuItems(t.RawGetString("items"), where+".items", true)
+		if err != nil {
+			return nil, err
+		}
+		n.Menu = items
+	}
+	if cm := t.RawGetString("context_menu"); cm != lua.LNil {
+		items, err := a.menuItems(cm, where+".context_menu", false)
+		if err != nil {
+			return nil, err
+		}
+		n.ContextMenu = items
+	}
 	if n.Type == "badge" || n.Type == "stat" {
 		n.Props.Kind = lua.LVAsString(t.RawGetString("kind"))
 	}
@@ -136,7 +151,7 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 		if err := a.treeNode(n, t, where); err != nil {
 			return nil, err
 		}
-	} else if items, ok := t.RawGetString("items").(*lua.LTable); ok {
+	} else if items, ok := t.RawGetString("items").(*lua.LTable); ok && n.Type != "menubutton" {
 		n.Items = cells(items)
 	}
 	if vs, ok := t.RawGetString("values").(*lua.LTable); ok {
@@ -269,7 +284,9 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
 		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "groups", "on_group", "layout", "flow", "directed", "on_close", "on_resize", "step",
 		"draw", "animate", "fps", "on_press", "on_release", "on_drag", "on_move",
-		"block", "session", "server", "client", "every", "input", "ansi":
+		"block", "session", "server", "client", "every", "input", "ansi", "context_menu":
+	case "tooltip":
+		p.Tooltip = lua.LVAsString(v)
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":

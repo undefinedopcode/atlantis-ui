@@ -87,6 +87,10 @@ type Node struct {
 	// OnInput, set on a log, takes the keys while it has focus: a key's
 	// name ("enter", "ctrl+c"), and the text it types, if any.
 	OnInput func(name, text string)
+	// Menu makes a menubutton open these items; ContextMenu, on any node,
+	// opens at the pointer on a right press (menu.go).
+	Menu, ContextMenu []MenuItem
+	menuInfo          *menuInfo // a menuitem's
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -169,7 +173,9 @@ type Props struct {
 	// Checked is a checkbox's or switch's state; Progress a progress
 	// bar's fraction (0 to 1); Range a sparkline's bottom and top (nil:
 	// its values').
-	Checked  bool
+	Checked bool
+	// Tooltip shows beside the node once the pointer rests on it.
+	Tooltip  string
 	Progress float32
 	Range    *[2]float32
 }
@@ -200,6 +206,7 @@ const focusRing = 4
 
 // box is a node laid out.
 type box struct {
+	menu      *menuInfo // a menuitem's place
 	n         *Node
 	key       string
 	parent    *box
@@ -316,6 +323,11 @@ type Tree struct {
 	// Dialogs are shown over everything, after the tree's own.
 	Dialogs []*Node
 	pointer image.Point
+	// After runs f on the UI's loop d from now, for tooltips (nil: none
+	// show).
+	After func(d time.Duration, f func())
+	menu  *menuState
+	tip   tipState
 }
 
 // New makes an empty tree with the default theme and the Go fonts.
@@ -383,6 +395,8 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 		t.popupFrom = 0
 	}
 	t.buildToasts()
+	t.buildMenus()
+	t.buildTip()
 	for _, k := range []*string{&t.hover, &t.press, &t.focus} {
 		if t.byKey[*k] == nil || !t.byKey[*k].focusable {
 			*k = ""
@@ -569,6 +583,12 @@ func (t *Tree) signature(b *box) uint64 {
 		fmt.Fprint(h, canvasSum(b))
 	case "select":
 		fmt.Fprint(h, b.n.Items, or(p.Selected, -1), p.Placeholder, t.open == b.key)
+	case "menubutton":
+		fmt.Fprint(h, t.menu != nil && t.menu.owner == b.key)
+	case "menuitem":
+		it := b.menu.item
+		open := t.menu != nil && b.menu.level < len(t.menu.path) && t.menu.path[b.menu.level] == b.menu.index
+		fmt.Fprint(h, it.Key, it.Checked, it.Disabled, len(it.Items), open)
 	}
 	if c := b.log; c != nil {
 		l := b.n.Log
@@ -603,7 +623,14 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		}
 		n.OnClick = t.selectClick(k)
 	}
-	b := &box{n: n, key: key, parent: parent, clickable: n.OnClick != nil}
+	if n.Type == "menubutton" {
+		k := key
+		if t.byKey[k] != nil {
+			k += "@" + path
+		}
+		n.OnClick = t.menuClick(k)
+	}
+	b := &box{n: n, key: key, parent: parent, clickable: n.OnClick != nil, menu: n.menuInfo}
 	b.focusable = b.clickable
 	if parent != nil && parent.n.Type == "table" && parent.header == nil {
 		parent.header = b // its first child: the columns
@@ -777,6 +804,8 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 			children = c
 		} else if c, ok := t.buildWidget(b, n, &s, size); ok && c != nil {
 			children = c
+		} else {
+			t.buildMenuNode(b, n, &s, size)
 		}
 	}
 	applyProps(&s, n.Props)
@@ -1162,7 +1191,7 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 			paint.Fill(area, paint.Rect{X0: x, Y0: in.Y0, X1: x + 2, Y1: in.Y1}.Bounds(), th.Accent)
 		}
 	default:
-		if !t.paintForm(dst, b, in) && !t.paintLayers(dst, b) && !t.paintStatus(dst, b, in) && !t.paintWidget(dst, b, in) {
+		if !t.paintForm(dst, b, in) && !t.paintLayers(dst, b) && !t.paintStatus(dst, b, in) && !t.paintWidget(dst, b, in) && !t.paintMenu(dst, b, in) {
 			t.paintPlain(dst, b)
 		}
 	}
@@ -1457,6 +1486,9 @@ func (t *Tree) hit(p image.Point) *box {
 	if t.inPopup(p) {
 		stop = t.popupFrom
 	}
+	if t.inMenu(p) {
+		stop = t.menu.roots[0]
+	}
 	for i := len(t.boxes) - 1; i >= stop; i-- {
 		b := t.boxes[i]
 		if b.focusable && b.rect.Contains(p) && b.clip.Contains(p) {
@@ -1639,6 +1671,30 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			return t.restate(key), nil
 		}
 	}
+	if kind == input.MouseDown {
+		t.hideTip()
+		if t.menu != nil && !t.inMenu(p) {
+			owner := t.menu.owner
+			t.closeMenu()
+			if hb := t.hit(p); hb != nil && hb.key == owner && button == input.ButtonLeft {
+				t.press = "" // the click that closes it doesn't open it again
+				return nil, nil
+			}
+		}
+		if button == input.ButtonRight && !t.inMenu(p) {
+			if cb := t.contextAt(p); cb != nil {
+				at := paint.Rect{X0: float32(p.X), Y0: float32(p.Y), X1: float32(p.X), Y1: float32(p.Y)}
+				if cb.focusable {
+					t.focus = cb.key
+				}
+				t.openMenu(cb, true, at, false)
+				return nil, nil
+			}
+		}
+	}
+	if kind == input.MouseMoved {
+		t.tipHover(p)
+	}
 	if ck, ok := canvasKind(kind, button); ok {
 		handled, call := t.canvasPointer(ck, p)
 		if handled {
@@ -1692,6 +1748,9 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 	if key != t.hover {
 		dirty = append(dirty, t.restate(t.hover, key)...)
 		t.hover = key
+		if t.menu != nil && (kind == input.MouseMoved || kind == input.MouseDrag) {
+			t.menuHover(b)
+		}
 	}
 	if kind == input.MouseDown && t.open != "" && !t.inPopup(p) && (b == nil || b.key != t.open) {
 		t.open = ""
@@ -1772,6 +1831,13 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled bool) {
 	if k.Release {
 		return nil, nil, false
+	}
+	t.hideTip()
+	if dirty, call, ok := t.menuKey(k); ok {
+		return dirty, call, true
+	}
+	if t.contextKey(k) {
+		return nil, nil, true
 	}
 	if b := t.byKey[t.focus]; b != nil && b.input != nil {
 		if dirty, call, ok := t.edit(b, k); ok {

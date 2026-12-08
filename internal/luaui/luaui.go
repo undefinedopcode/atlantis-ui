@@ -82,6 +82,7 @@ type App struct {
 	started            time.Time
 	lastDraw           map[string]float64
 	terms              map[string]*termSource // terminal nodes' sources
+	menuKeys           map[string]func()      // shown menus' items' keys, this render
 	canvasMT, spriteMT *lua.LTable
 	frameSoon          bool
 	toasts             []*toast
@@ -115,6 +116,11 @@ func Load(path string, o Options) (*App, error) {
 	a.tree.Refresh = func() { // a select opened or closed: render again
 		if a.L != nil {
 			a.rerender()
+		}
+	}
+	a.tree.After = func(d time.Duration, f func()) { // a tooltip's wait
+		if a.h != nil || a.clock != nil {
+			a.after(d, f)
 		}
 	}
 	L := lua.NewState(lua.Options{SkipOpenLibs: true})
@@ -453,6 +459,7 @@ func (a *App) rerender() {
 		return
 	}
 	a.saveKept()
+	a.menuKeys = map[string]func(){}
 	if a.errMsg == "" {
 		out := a.call(a.render, 1)
 		if out != nil {
@@ -617,7 +624,7 @@ func (a *App) event(h Host, ev input.Event) {
 		if a.pal != nil && a.paletteKey(e) {
 			return
 		}
-		if a.shortcut(name) {
+		if a.menuShortcut(name) || !a.tree.MenuOpen() && a.shortcut(name) {
 			return
 		}
 		dirty, click, handled := a.tree.Key(e)
