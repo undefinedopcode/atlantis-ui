@@ -24,7 +24,10 @@ bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 
 `render` is called again after every handler, timer (`ui.every`,
 `ui.after`) and unhandled key (`on_key`); only what changed is repainted
-and sent. Tab moves focus, Enter clicks, ctrl+c quits. Layout fields
+and sent. `ui.toast(text, {title, kind, duration})` shows a message in
+the bottom-right corner for `duration` ms (4000; 0 keeps it until
+pressed); a press closes it, and it returns a handle with `close()`.
+Tab moves focus, Enter clicks, ctrl+c quits. Layout fields
 are puddle's, in pixels. Nodes:
 
 - `column`, `row`, `grid`, `box`, `card`, `spacer`, `label`, `button`;
@@ -66,6 +69,13 @@ are puddle's, in pixels. Nodes:
   percentage), the node's text under it
 - `donut`: `values` with `labels` (or `series`), the node's text in the
   middle, a legend beside it if there's room
+- `badge`: a pill of text, `kind = "info"`, `"success"`, `"warning"`,
+  `"error"` or neutral (the default), or a `color`; `dot = true` adds a
+  dot of its colour
+- `stat`: a tile with a title, a big `value`, a `delta` (`"+3%"`)
+  coloured by `good = "up"` or `"down"` (green the right way, red the
+  wrong), and a sparkline of `values` in the `kind`'s or `color`'s
+  colour
 - `heatmap`: `values = {{...}, ...}` (rows of numbers; `nil` for none),
   `row_labels`, `column_labels`, `unit`, `min`/`max` for the colour
   scale, `color` for the hot end
@@ -139,7 +149,7 @@ file browser.
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
 smaller widgets, `examples/charts.lua` the charts,
 `examples/code.lua` a code browser with diffs, `examples/markdown.lua`
-a markdown reader, `examples/viz.lua` a heatmap, a treemap of a folder's
+a markdown reader, `examples/status.lua` stat tiles, badges and toasts, `examples/viz.lua` a heatmap, a treemap of a folder's
 disk use and a timeline.
 
 `require("atlantis")` reaches the server the pane belongs to

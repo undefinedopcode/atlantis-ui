@@ -67,6 +67,7 @@ type App struct {
 	h           *host.Host
 	geo         surface.Geometry
 	timers      []func() // started when the host is
+	toasts      []*toast
 	atl         *atlantisMod
 	// post runs a function on the UI loop, from any goroutine (the
 	// host's Post, once it runs).
@@ -235,6 +236,7 @@ func (a *App) module(L *lua.LState) int {
 	m.RawSetString("quit", fn(func(L *lua.LState) int { a.quit(); return 0 }))
 	m.RawSetString("every", fn(func(L *lua.LState) int { return a.timer(L, true) }))
 	m.RawSetString("after", fn(func(L *lua.LState) int { return a.timer(L, false) }))
+	m.RawSetString("toast", fn(a.toastFn))
 	m.RawSetString("size", fn(func(L *lua.LState) int {
 		t := L.NewTable()
 		if g := a.geo; g.Cols > 0 {
@@ -410,6 +412,7 @@ func (a *App) rerender() {
 			}},
 		}}
 	}
+	a.tree.Toasts = a.toastList()
 	dirty := a.tree.Set(root)
 	if a.h != nil {
 		for _, r := range dirty {

@@ -60,7 +60,9 @@ type Node struct {
 	OnLink func(target string)
 	// Viz is a heatmap's, treemap's or timeline's data; OnPick is given
 	// the id of an item pressed.
-	Viz    *Viz
+	Viz *Viz
+	// Stat is a stat tile's figures.
+	Stat   *Stat
 	OnPick func(id string)
 	// Code is a code view's text.
 	Code *Code
@@ -82,7 +84,11 @@ type Props struct {
 	// justify-content (also space_between, space_around, space_evenly),
 	// AlignSelf the node's own alignment.
 	Align, Justify, AlignSelf string
-	Columns, Rows             []layout.Track
+	// Kind is a badge's or toast's status: info, success, warning,
+	// error, or neutral. Dot puts a dot of its colour in a badge.
+	Kind          string
+	Dot           bool
+	Columns, Rows []layout.Track
 	// Column and Row are grid lines to start at (from 1), and the spans
 	// how many tracks to cover.
 	Column, Row, ColumnSpan, RowSpan int
@@ -245,6 +251,8 @@ type Tree struct {
 	// Refresh renders again after a change the tree made itself (a
 	// select opened): the app's render, or nil to lay out t.root again.
 	Refresh func()
+	// Toasts are shown in the corner over everything, newest last.
+	Toasts  []Toast
 	pointer image.Point
 }
 
@@ -295,6 +303,7 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	} else {
 		t.popupFrom = 0
 	}
+	t.buildToasts()
 	for _, k := range []*string{&t.hover, &t.press, &t.focus} {
 		if t.byKey[*k] == nil || !t.byKey[*k].focusable {
 			*k = ""
@@ -422,7 +431,7 @@ func (t *Tree) signature(b *box) uint64 {
 	f := float32(-1)
 	fmt.Fprint(h, b.n.Type, "\x00", b.n.Text, "\x00", b.rect,
 		or(p.BG, none), or(p.Border, none), or(p.Color, none), or(p.BorderWidth, f), or(p.Radius, f),
-		p.Size, p.Style, p.NoWrap, p.TextAlign, p.Primary, b.clickable, b.key == t.hover, b.key == t.press, b.key == t.focus, b.clip)
+		p.Size, p.Style, p.NoWrap, p.TextAlign, p.Primary, p.Kind, p.Dot, b.clickable, b.key == t.hover, b.key == t.press, b.key == t.focus, b.clip)
 	if b.scroll != nil {
 		fmt.Fprint(h, *b.scroll, t.drag != nil && t.drag.key == b.key)
 	}
@@ -638,7 +647,9 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		s.Grow = 1
 	default: // column, box, and the widgets
 		s.Direction = layout.Column
-		if c, ok := t.buildWidget(b, n, &s, size); ok && c != nil {
+		if c, ok := t.buildStatus(b, n, &s, size); ok {
+			children = c
+		} else if c, ok := t.buildWidget(b, n, &s, size); ok && c != nil {
 			children = c
 		}
 	}
@@ -1003,7 +1014,7 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 			paint.Fill(area, paint.Rect{X0: x, Y0: in.Y0, X1: x + 2, Y1: in.Y1}.Bounds(), th.Accent)
 		}
 	default:
-		if !t.paintWidget(dst, b, in) {
+		if !t.paintStatus(dst, b, in) && !t.paintWidget(dst, b, in) {
 			t.paintPlain(dst, b)
 		}
 	}

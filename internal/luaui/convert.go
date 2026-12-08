@@ -16,10 +16,10 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat"}
 
 // textTypes take a string as their first item: their text.
-var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "button": true, "card": true}
+var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "badge": true, "stat": true, "button": true, "card": true}
 
 // node converts what render returned into a ui.Node. A string is a
 // label; nil and false are left out of their parent.
@@ -84,6 +84,19 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			v, _ := t.RawGetString("value").(lua.LNumber)
 			n.Items = []string{fmt.Sprintf("%.0f%%", float64(v)*100)}
 		}
+	}
+	if n.Type == "badge" || n.Type == "stat" {
+		n.Props.Kind = lua.LVAsString(t.RawGetString("kind"))
+	}
+	if n.Type == "stat" {
+		st := &ui.Stat{Delta: lua.LVAsString(t.RawGetString("delta")), Good: lua.LVAsString(t.RawGetString("good"))}
+		if v := t.RawGetString("value"); v != lua.LNil {
+			st.Value = lua.LVAsString(v)
+		}
+		if st.Good != "" && st.Good != "up" && st.Good != "down" {
+			return nil, fmt.Errorf("%s: good is \"up\" or \"down\", not %q", where, st.Good)
+		}
+		n.Stat = st
 	}
 	if n.Type == "heatmap" || n.Type == "treemap" || n.Type == "timeline" {
 		if err := a.vizNode(n, t, where); err != nil {
@@ -216,7 +229,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
-		"row_labels", "column_labels", "time", "on_pick":
+		"row_labels", "column_labels", "time", "on_pick", "delta", "good":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -308,6 +321,8 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		p.Progress = num()
 	case "checked":
 		p.Checked = lua.LVAsBool(v)
+	case "dot":
+		p.Dot = lua.LVAsBool(v)
 	case "src":
 		s := lua.LVAsString(v)
 		if s != "" && !filepath.IsAbs(s) {
