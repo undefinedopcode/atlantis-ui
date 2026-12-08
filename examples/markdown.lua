@@ -2,7 +2,7 @@
 -- coloured by language, links), following links to other markdown files
 -- beside it, with Back.
 --
---   atlui examples/markdown.lua ~/projects/atlantis-graphics
+--   atlui examples/markdown.lua ~/projects/atlantis-ui
 --   atlui examples/markdown.lua README.md
 --
 -- Given a folder, it opens its README.md; given nothing, a sample.

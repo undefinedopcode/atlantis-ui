@@ -30,8 +30,8 @@ import (
 
 	lua "github.com/undefinedopcode/gopher-lua"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/logbuf"
-	"github.com/undefinedopcode/atlantis-graphics/internal/ui"
+	"github.com/undefinedopcode/atlantis-ui/internal/logbuf"
+	"github.com/undefinedopcode/atlantis-ui/internal/ui"
 )
 
 const logType = "atlui.log"

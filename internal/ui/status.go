@@ -6,8 +6,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
 )
 
 // Badges, stat tiles and toasts: status at a glance.

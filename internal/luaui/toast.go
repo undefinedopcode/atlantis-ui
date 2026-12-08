@@ -5,7 +5,7 @@ import (
 
 	lua "github.com/undefinedopcode/gopher-lua"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/ui"
+	"github.com/undefinedopcode/atlantis-ui/internal/ui"
 )
 
 // toast is one of ui.toast's messages, while it shows.

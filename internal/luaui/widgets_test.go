@@ -8,7 +8,7 @@ import (
 
 	lua "github.com/undefinedopcode/gopher-lua"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
 )
 
 const widgetsScript = `

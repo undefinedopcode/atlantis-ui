@@ -9,7 +9,7 @@ import (
 	"image"
 	"io"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/kitty"
+	"github.com/undefinedopcode/atlantis-ui/internal/kitty"
 )
 
 // TilePx is the default tile size in pixels, rounded to whole cells.

@@ -4,9 +4,9 @@ import (
 	"image"
 	"image/color"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
 )
 
 // A tree is a list of the items showing: those at the top, and the

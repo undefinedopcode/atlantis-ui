@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
 )
 
 // Heatmaps, treemaps and timelines: each lays its data out as cells,

@@ -7,7 +7,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
 )
 
 // Groups: a node may name a group (GraphNode.Group). A group's nodes are

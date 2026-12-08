@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
-	"github.com/undefinedopcode/atlantis-graphics/internal/text"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/text"
 )
 
 // Charts: line, area and bar charts of series over labelled points,

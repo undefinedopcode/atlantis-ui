@@ -5,9 +5,9 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
-	"github.com/undefinedopcode/atlantis-graphics/internal/text"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/text"
 )
 
 // Rich text: a paragraph of runs, each bold, italic, code or a link, or

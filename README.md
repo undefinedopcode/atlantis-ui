@@ -1,4 +1,4 @@
-# atlantis-graphics
+# atlantis-ui
 
 Pixel UIs in terminal panes, scripted in Lua and drawn with the Kitty
 graphics protocol. Made for [atlantis](https://github.com/undefinedopcode/atlantis)
@@ -302,7 +302,7 @@ only if a rule trusts it, such as, in `~/.config/rex/init.lua`:
 
 ```lua
 rex.set('resume.trust.atlui', {
-  command = { 'atlui', rex.match.under('~/projects/atlantis-graphics') },
+  command = { 'atlui', rex.match.under('~/projects/atlantis-ui') },
   flags = {
     ['--theme'] = { 'keep', values = 1 },
     ['--log'] = { 'keep', values = 1 },

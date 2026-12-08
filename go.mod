@@ -1,4 +1,4 @@
-module github.com/undefinedopcode/atlantis-graphics
+module github.com/undefinedopcode/atlantis-ui
 
 go 1.26.6
 

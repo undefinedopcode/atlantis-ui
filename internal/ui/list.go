@@ -19,11 +19,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/text"
+	"github.com/undefinedopcode/atlantis-ui/internal/text"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
 )
 
 // doubleClick is how close two clicks on an item must be to activate it.

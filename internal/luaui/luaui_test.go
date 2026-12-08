@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
 )
 
 func load(t *testing.T, src string, o Options) *App {

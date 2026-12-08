@@ -25,7 +25,7 @@ import (
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/kitty"
+	"github.com/undefinedopcode/atlantis-ui/internal/kitty"
 )
 
 type rect struct{ x0, y0, x1, y1 int }

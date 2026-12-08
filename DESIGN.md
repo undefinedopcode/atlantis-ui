@@ -1,4 +1,4 @@
-# atlantis-graphics — design sketch
+# atlantis-ui — design sketch
 
 A scriptable UI engine that draws pixel UIs inside atlantis / Rex panes
 with the Kitty graphics protocol. A UI is a Lua script; the engine is a Go

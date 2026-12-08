@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
 )
 
 // Markdown, as most READMEs write it: ATX headings, paragraphs, fenced

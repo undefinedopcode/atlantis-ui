@@ -20,9 +20,9 @@ import (
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
-	"github.com/undefinedopcode/atlantis-graphics/internal/kitty"
-	"github.com/undefinedopcode/atlantis-graphics/internal/surface"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/kitty"
+	"github.com/undefinedopcode/atlantis-ui/internal/surface"
 )
 
 // App is a UI the host runs.

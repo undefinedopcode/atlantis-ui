@@ -48,7 +48,7 @@ local function measure()
   if not here then
     disk = {
       {"Video", children = {{"Films", value = 120}, {"Recordings", value = 62}}},
-      {"Projects", children = {{"atlantis", value = 40}, {"puddle-jumper", value = 31}, {"atlantis-graphics", value = 25}}},
+      {"Projects", children = {{"atlantis", value = 40}, {"puddle-jumper", value = 31}, {"atlantis-ui", value = 25}}},
       {"Photos", value = 54}, {"Mail", value = 31},
       {"Other", children = {{"Cache", value = 12}, {"Downloads", value = 10}}},
     }

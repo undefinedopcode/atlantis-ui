@@ -1,7 +1,7 @@
 -- An app's frame: split panes, dialogs, commands with shortcuts, and the
 -- command palette.
 --
---   atlui examples/app.lua ~/projects/atlantis-graphics
+--   atlui examples/app.lua ~/projects/atlantis-ui
 --
 -- Drag the dividers. ctrl+k (or ctrl+shift+p) opens the palette; the
 -- commands' keys work anywhere: ctrl+b the sidebar, ctrl+o go to a file,

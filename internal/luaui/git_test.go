@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
 )
 
 // TestGitExample runs examples/git.lua on a small repository made here:

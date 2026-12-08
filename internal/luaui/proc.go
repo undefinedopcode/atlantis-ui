@@ -16,7 +16,7 @@ package luaui
 import (
 	lua "github.com/undefinedopcode/gopher-lua"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/sysinfo"
+	"github.com/undefinedopcode/atlantis-ui/internal/sysinfo"
 )
 
 func (a *App) procModule(L *lua.LState) int {

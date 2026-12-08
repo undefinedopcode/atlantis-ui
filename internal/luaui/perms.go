@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/ui"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/ui"
 )
 
 // Permissions: without --unsafe, a script runs only the commands and

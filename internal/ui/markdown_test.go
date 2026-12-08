@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
 )
 
 func TestInlineRuns(t *testing.T) {

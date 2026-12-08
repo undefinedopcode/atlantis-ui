@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
 )
 
 // Responsive layout, by the room a node gets rather than the pane's:

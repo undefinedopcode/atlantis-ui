@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
 )
 
 // TestGraph shows each of the example's tabs (saved to $ATLUI_SHOTS, a

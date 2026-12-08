@@ -14,9 +14,9 @@ import (
 	"io"
 	"os"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/host"
-	"github.com/undefinedopcode/atlantis-graphics/internal/luaui"
-	"github.com/undefinedopcode/atlantis-graphics/internal/surface"
+	"github.com/undefinedopcode/atlantis-ui/internal/host"
+	"github.com/undefinedopcode/atlantis-ui/internal/luaui"
+	"github.com/undefinedopcode/atlantis-ui/internal/surface"
 )
 
 func main() {

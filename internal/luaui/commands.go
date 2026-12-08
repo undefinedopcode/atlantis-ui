@@ -8,9 +8,9 @@ import (
 
 	lua "github.com/undefinedopcode/gopher-lua"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/ui"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/ui"
 )
 
 // Commands: ui.run{commands = {{"Name", key = "ctrl+s", run = fn,

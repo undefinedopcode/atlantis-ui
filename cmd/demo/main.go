@@ -12,12 +12,12 @@ import (
 	"image/png"
 	"os"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/host"
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
-	"github.com/undefinedopcode/atlantis-graphics/internal/surface"
-	"github.com/undefinedopcode/atlantis-graphics/internal/text"
+	"github.com/undefinedopcode/atlantis-ui/internal/host"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/surface"
+	"github.com/undefinedopcode/atlantis-ui/internal/text"
 )
 
 var (
@@ -187,7 +187,7 @@ func (d *demo) Paint(dst *image.RGBA) {
 	paint.Fill(dst, dst.Bounds(), bg)
 	paint.Box{Radius: 10, Fill: header, Border: line, BorderW: 1}.Draw(dst, d.header)
 	mid := (d.header.Y0 + d.header.Y1) / 2
-	d.title.Draw(dst, d.header.X0+16, mid+d.title.Ascent/2-2, "atlantis-graphics", ink)
+	d.title.Draw(dst, d.header.X0+16, mid+d.title.Ascent/2-2, "atlantis-ui", ink)
 	if d.stats != "" {
 		d.body.Draw(dst, d.header.X1-16-d.body.Advance(d.stats), mid+d.body.Ascent/2-2, d.stats, dim)
 	}

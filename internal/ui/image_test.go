@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
 )
 
 // testPNG writes a w×h PNG: red on the left half, blue on the right.

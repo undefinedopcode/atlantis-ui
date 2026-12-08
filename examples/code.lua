@@ -2,8 +2,8 @@
 -- with its syntax coloured, and (with --unsafe, in a git repository) its
 -- uncommitted changes as a diff.
 --
---   atlui examples/code.lua ~/projects/atlantis-graphics
---   atlui --unsafe examples/code.lua ~/projects/atlantis-graphics
+--   atlui examples/code.lua ~/projects/atlantis-ui
+--   atlui --unsafe examples/code.lua ~/projects/atlantis-ui
 --
 -- Drag over lines to select them; ctrl+c copies them.
 local ui = require("ui")

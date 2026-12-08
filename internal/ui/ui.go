@@ -19,10 +19,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
-	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
-	"github.com/undefinedopcode/atlantis-graphics/internal/text"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/layout"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/text"
 )
 
 // Node is one element of a UI description.

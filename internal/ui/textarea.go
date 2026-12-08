@@ -3,9 +3,9 @@ package ui
 import (
 	"image"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/input"
-	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
-	"github.com/undefinedopcode/atlantis-graphics/internal/text"
+	"github.com/undefinedopcode/atlantis-ui/internal/input"
+	"github.com/undefinedopcode/atlantis-ui/internal/paint"
+	"github.com/undefinedopcode/atlantis-ui/internal/text"
 )
 
 // A textarea is an input over several lines: its text wraps at words to

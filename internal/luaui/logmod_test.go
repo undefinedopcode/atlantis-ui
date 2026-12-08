@@ -8,7 +8,7 @@ import (
 
 	lua "github.com/undefinedopcode/gopher-lua"
 
-	"github.com/undefinedopcode/atlantis-graphics/internal/surface"
+	"github.com/undefinedopcode/atlantis-ui/internal/surface"
 )
 
 const logScript = `

@@ -3,7 +3,7 @@
 -- packages' imports. Each has groups of nodes, framed.
 --
 --   atlui examples/graph.lua
---   atlui examples/graph.lua ~/projects/atlantis-graphics
+--   atlui examples/graph.lua ~/projects/atlantis-ui
 --
 -- Drag the background to pan, the wheel zooms, double click (or 0) fits;
 -- drag a node to move it. Point at a node to light its neighbours; click
