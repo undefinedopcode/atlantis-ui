@@ -178,7 +178,30 @@ ui.menubar{
 
 Right-clicking a row is quicker than finding its buttons: give it
 `context_menu = {{"Rename", on_click = ...}, "-", {"Delete", on_click = ...}}`.
-Icon buttons want `tooltip = "What it does"`. `ui.dialog{...}` in the
+Icon buttons want `tooltip = "What it does"`.
+
+## Dragging
+
+A list someone puts in order needs one handler:
+
+```lua
+ui.column{children = rows, on_reorder = function(from, to)
+  table.insert(items, to, table.remove(items, from))
+end}
+```
+
+Between places, say what's dragged and who takes it:
+
+```lua
+ui.box{drag = {col = c, i = i}, drag_kind = "card", ui.label{text}}
+ui.column{accepts = "card", children = cards, on_drop = function(from, at)
+  -- move columns[from.col].cards[from.i] to position `at` here
+end}
+```
+
+Files dragged onto the pane arrive as their paths:
+`ui.run{on_files = function(paths) ... end}`, or `on_files` on the node
+they should land on. `examples/board.lua` does all three. `ui.dialog{...}` in the
 tree shows over everything; `ui.toast(text, {kind = ...})` says
 something briefly.
 

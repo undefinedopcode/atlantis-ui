@@ -110,6 +110,23 @@ the table is narrower than its width.
   items at the pointer; their keys are only shown
 - `tooltip = "..."` on any node: shown beside it once the pointer has
   rested on it for 0.6 s, until it moves off or presses
+- Drag and drop, on any node: `drag = value` (anything: a table, an id)
+  makes it draggable, with `drag_kind = "card"` and `drag_label` (the
+  chip's text; else its longest text). Pressed and moved a few pixels, it
+  follows the pointer and the source dims; Esc puts it back. `on_drop =
+  function(value, index, kind)` takes drops of the kinds in `accepts`
+  (`"card"` or a list; none: any), `index` being where among its
+  children (1 to n+1) the line showed: before that child. `on_reorder =
+  function(from, to)` on a container makes its children draggable among
+  themselves; move the item from `from` to `to`
+  (`table.insert(t, to, table.remove(t, from))`). A press that doesn't
+  move still clicks
+- Files dropped on the pane: a terminal gives them as their paths, as if
+  pasted (Rex uploads them first from another machine). A paste of only
+  paths of files that exist, with no input focused, goes to the
+  `on_files = function(paths)` of the node under the pointer, or of
+  `ui.run{on_files = ...}`; those files may then be read with `fs` and
+  `log`. Anything else pastes as it would
 - `tabs`: `items`, `selected`, `on_select` (the content is yours to
   show); Left and Right move between them
 - `tree`: `items`, each `{text, id = ..., detail = ..., icon = ...,
@@ -442,6 +459,9 @@ end)
 - Checking: `test.eq(got, want, what)`, `test.ok(v, what)`,
   `test.contains(s, part)`, or Lua's `error`. A script error while it's
   driven fails the test with the error and its line.
+- `app:drag(from, to, where)` drags one node onto another (`where`:
+  `"top"`, `"bottom"`, `"left"`, `"right"` of it; the middle without);
+  `app:drop_files({"a.txt", ...}, onto)` drops files as a terminal would.
 - `app:hover(id)` moves the pointer onto a node: submenus open, and a
   tooltip shows after `app:wait(1000)`. `app:click(id, "right")` opens
   a context menu. `app:has` sees open menus and tooltips; menu items are

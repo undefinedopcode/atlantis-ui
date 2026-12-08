@@ -29,6 +29,7 @@ Next to this file:
   | files and folders, code, markdown | `tree.lua`, `code.lua`, `markdown.lua` |
   | atlantis sessions and terminals | `sessions.lua` |
   | menus, a menubar, context menus, tooltips | `menus.lua` |
+  | drag and drop: a board, a list put in order, dropped files | `board.lua` |
   | the small widgets | `widgets.lua` |
   | drawing your own: shapes, sprites, animation, the pointer | `aquarium.lua` |
 
