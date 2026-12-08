@@ -153,7 +153,9 @@ are puddle's, in pixels. Nodes:
 - `log`: lines in a monospace font, `source` a `log.new()` (or a list of
   strings), only those in view drawn: `filter` and `highlight` (any
   case), `marks = {{"ERROR", "red"}, ...}` (a line's colour, from the
-  first text it has), `numbers`, `follow`
+  first text it has), `numbers`, `follow`. A click or drag selects
+  lines (shift+Up and shift+Down move the end), which stay selected as
+  lines come and go or the filter changes; ctrl+c copies them, Esc lets go
 
 Colours are `#rrggbb`, the theme's (`fg`, `dim`, `accent`, `warning`,
 …), or the terminal's ANSI ones: `red`, `green`, `yellow`, `blue`,

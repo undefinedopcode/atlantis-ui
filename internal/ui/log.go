@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/undefinedopcode/atlantis-graphics/internal/input"
 	"github.com/undefinedopcode/atlantis-graphics/internal/layout"
 	"github.com/undefinedopcode/atlantis-graphics/internal/paint"
 	"github.com/undefinedopcode/atlantis-graphics/internal/text"
@@ -43,6 +44,131 @@ type logCache struct {
 	n       int   // how many lines were filtered
 	shown   []int // the lines that pass, or nil for all
 	lines   []string
+	// The selected lines, by number (as First counts), from selA to selB,
+	// so a selection stays on its lines as more come, old ones go, or
+	// the filter changes.
+	selA, selB uint64
+	hasSel     bool
+	pressed    bool
+}
+
+func (c *logCache) selection() (lo, hi uint64, ok bool) {
+	return min(c.selA, c.selB), max(c.selA, c.selB), c.hasSel
+}
+
+// logLineAt is the number of the line shown at p, if any.
+func (t *Tree) logLineAt(b *box, p image.Point) (uint64, bool) {
+	c := b.log
+	if c.count() == 0 {
+		return 0, false
+	}
+	top := b.rect.Y0 + b.ln.Style.Padding.Top
+	i := min(max(int((float32(p.Y)-top)/b.face.LineHeight), 0), c.count()-1)
+	_, n := c.line(i)
+	return n, true
+}
+
+// logPress selects the line at p, or, dragging, to it.
+func (t *Tree) logPress(lb *box, p image.Point, extend bool) []image.Rectangle {
+	b := lb.logLines
+	if b == nil || b.log == nil {
+		return nil
+	}
+	c := b.log
+	n, ok := t.logLineAt(b, p)
+	if !ok {
+		return nil
+	}
+	if extend && c.hasSel {
+		if c.selB == n {
+			return nil
+		}
+		c.selB = n
+	} else {
+		c.selA, c.selB, c.hasSel = n, n, true
+	}
+	c.pressed = true
+	return t.restate(b.key)
+}
+
+// logText is a log's selected lines, as shown (filtered).
+func (t *Tree) logText(lb *box) string {
+	b := lb.logLines
+	if b == nil || b.log == nil {
+		return ""
+	}
+	c := b.log
+	lo, hi, ok := c.selection()
+	if !ok {
+		return ""
+	}
+	var sb strings.Builder
+	for i := range c.count() {
+		s, n := c.line(i)
+		if n >= lo && n <= hi {
+			sb.WriteString(s)
+			sb.WriteByte('\n')
+		}
+	}
+	return sb.String()
+}
+
+// scrollShow scrolls sb (a scroll box) to show y0..y1.
+func (t *Tree) scrollShow(sb *box, y0, y1 float32) []image.Rectangle {
+	st := sb.scroll
+	if st == nil {
+		return nil
+	}
+	v := st.view
+	switch {
+	case y0 < v.Y0:
+		st.y -= v.Y0 - y0
+	case y1 > v.Y1:
+		st.y += y1 - v.Y1
+	default:
+		return nil
+	}
+	st.y = min(max(st.y, 0), st.maxY)
+	st.atEnd = st.y >= st.maxY-0.5
+	t.place()
+	return t.reposition()
+}
+
+// logKey: Esc clears a log's selection; shift+Up and shift+Down move
+// its end a line.
+func (t *Tree) logKey(lb *box, k input.Key) ([]image.Rectangle, bool) {
+	b := lb.logLines
+	if b == nil || b.log == nil || !b.log.hasSel {
+		return nil, false
+	}
+	c := b.log
+	switch {
+	case k.Code == input.KeyEsc:
+		c.hasSel = false
+	case k.Mods&input.Shift != 0 && (k.Code == input.KeyUp || k.Code == input.KeyDown):
+		// The shown line next to selB's.
+		at := -1
+		for i := range c.count() {
+			if _, n := c.line(i); n >= c.selB {
+				at = i
+				break
+			}
+		}
+		if at < 0 {
+			at = c.count() - 1
+		}
+		if k.Code == input.KeyUp {
+			at = max(at-1, 0)
+		} else {
+			at = min(at+1, c.count()-1)
+		}
+		_, c.selB = c.line(at)
+		y := b.rect.Y0 + b.ln.Style.Padding.Top + float32(at)*b.face.LineHeight
+		return append(t.restate(b.key), t.scrollShow(lb, y, y+b.face.LineHeight)...), true
+	default:
+		return nil, false
+	}
+	return t.restate(b.key), true
 }
 
 // Shown is how many lines a log showed (after its filter) when last set,
@@ -184,10 +310,18 @@ func (t *Tree) paintLog(dst *image.RGBA, b *box) {
 		gutter = f.Advance(strconv.FormatUint(n+1, 10)) + f.Size()
 	}
 	hl := strings.ToLower(l.Highlight)
+	lo, hi, hasSel := c.selection()
+	selFill := mix(th.BG, th.Accent, 0.3)
+	if t.focus != b.parent.key {
+		selFill = mix(th.BG, th.Dim, 0.25)
+	}
 	clip := clipTo(dst, paint.Rect{X0: x, Y0: view.Y0, X1: b.rect.X1 - pad.Right, Y1: view.Y1})
 	for i := first; i < last; i++ {
 		s, n := c.line(i)
 		y := top + float32(i)*h
+		if hasSel && n >= lo && n <= hi {
+			paint.Fill(dst, intersect(paint.Rect{X0: b.rect.X0, Y0: y, X1: b.rect.X1, Y1: y + h}, view).Bounds(), selFill)
+		}
 		if gutter > 0 {
 			num := strconv.FormatUint(n+1, 10)
 			f.Draw(clip, x+gutter-f.Size()-f.Advance(num), y+f.Ascent, num, th.Dim)

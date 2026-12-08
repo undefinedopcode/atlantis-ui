@@ -213,6 +213,7 @@ type box struct {
 	tree        *treeState // a tree's
 	code        *codeCache // a code view's lines'
 	codeLines   *box       // a code view's lines box
+	logLines    *box       // a log's lines box
 	header      *box       // a table's header grid, or a table row's table's
 }
 
@@ -536,6 +537,8 @@ func (t *Tree) signature(b *box) uint64 {
 	if c := b.log; c != nil {
 		l := b.n.Log
 		fmt.Fprint(h, c.version, c.filter, len(c.shown), l.Highlight, l.Numbers, l.Marks)
+		lo, hi, ok := c.selection()
+		fmt.Fprint(h, lo, hi, ok, t.focus == b.parent.key)
 	}
 	if b.picture != nil {
 		fmt.Fprint(h, p.Src, p.Fit, b.picture.mod)
@@ -686,6 +689,7 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		children = tableNodes(n, t.face(&Node{}, size))
 	case "loglines":
 		t.logLines(b, n, &s, size)
+		parent.logLines = b
 	case "tablerow":
 		// One box of one line, its cells drawn in the header's columns
 		// (list.go): a table's rows lay out as fast as plain boxes.
@@ -704,6 +708,7 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 	case "log", "code":
 		if n.Type == "log" {
 			children = []*Node{{Type: "loglines", Log: n.Log, Props: Props{Size: n.Props.Size}}}
+			b.focusable = true
 		} else {
 			children = []*Node{{Type: "codelines", Code: n.Code, Props: Props{Size: n.Props.Size}}}
 			n.Props.Direction = "both"
@@ -1265,6 +1270,9 @@ func (t *Tree) Selection() string {
 	if b != nil && b.codeLines != nil {
 		return t.codeText(b)
 	}
+	if b != nil && b.logLines != nil {
+		return t.logText(b)
+	}
 	if b == nil || b.input == nil {
 		return ""
 	}
@@ -1657,6 +1665,9 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			if b.codeLines != nil {
 				dirty = append(dirty, t.codePress(b, p, false)...)
 			}
+			if b.logLines != nil {
+				dirty = append(dirty, t.logPress(b, p, false)...)
+			}
 			if b.list != nil {
 				d, sel := t.listPress(b, p)
 				dirty, click = append(dirty, d...), sel
@@ -1679,9 +1690,15 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		if pb := t.byKey[t.press]; pb != nil && pb.codeLines != nil {
 			dirty = append(dirty, t.codePress(pb, p, true)...)
 		}
+		if pb := t.byKey[t.press]; pb != nil && pb.logLines != nil && pb.logLines.log != nil && pb.logLines.log.pressed {
+			dirty = append(dirty, t.logPress(pb, p, true)...)
+		}
 	case kind == input.MouseUp:
 		if pb := t.byKey[t.press]; pb != nil && pb.codeLines != nil && pb.codeLines.code != nil {
 			pb.codeLines.code.pressed = false
+		}
+		if pb := t.byKey[t.press]; pb != nil && pb.logLines != nil && pb.logLines.log != nil {
+			pb.logLines.log.pressed = false
 		}
 		if t.press != "" {
 			pressed := t.press

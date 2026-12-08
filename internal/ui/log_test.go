@@ -5,6 +5,8 @@ import (
 	"image"
 	"testing"
 	"time"
+
+	"github.com/undefinedopcode/atlantis-graphics/internal/input"
 )
 
 func logTree(l *Log, follow bool) *Node {
@@ -83,4 +85,36 @@ func TestLogBig(t *testing.T) {
 		t.Fatalf("%d shown", n)
 	}
 	t.Logf("100000 lines filtered, laid out and drawn in %v", time.Since(start))
+}
+
+func TestLogSelect(t *testing.T) {
+	tr := tree()
+	tr.Set(logTree(&Log{Lines: lines(0, 100), Version: 1}, false))
+	lb := tr.byKey["#log"].logLines
+	at := func(i int) image.Point {
+		h := lb.face.LineHeight
+		return image.Pt(int(lb.rect.X0)+20, int(lb.rect.Y0+lb.ln.Style.Padding.Top+(float32(i)+0.5)*h))
+	}
+	tr.Pointer(input.MouseDown, input.ButtonLeft, at(2))
+	tr.Pointer(input.MouseDrag, input.ButtonLeft, at(4))
+	tr.Pointer(input.MouseUp, input.ButtonLeft, at(4))
+	want := "INFO request 2 served\nINFO request 3 served\nINFO request 4 served\n"
+	if got := tr.Selection(); got != want {
+		t.Fatalf("selected %q", got)
+	}
+	// Shift+Down takes one more.
+	tr.Key(input.Key{Code: input.KeyDown, Mods: input.Shift})
+	if got := tr.Selection(); got != want+"INFO request 5 served\n" {
+		t.Fatalf("after shift+down %q", got)
+	}
+	// The oldest lines go and a filter comes: the selection keeps its
+	// lines, as far as they show.
+	tr.Set(logTree(&Log{Lines: lines(1, 100), First: 1, Version: 2, Filter: "request 3"}, false))
+	if got := tr.Selection(); got != "INFO request 3 served\n" {
+		t.Fatalf("after a filter %q", got)
+	}
+	tr.Key(input.Key{Code: input.KeyEsc})
+	if got := tr.Selection(); got != "" {
+		t.Fatalf("after Esc %q", got)
+	}
 }

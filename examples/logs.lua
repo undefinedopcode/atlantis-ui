@@ -5,9 +5,12 @@
 --   atlui examples/logs.lua /var/log/app.log
 --
 -- A file named after the script may be followed; with --unsafe, any
--- other too, and a command's output (atlui --unsafe examples/logs.lua
--- --journal follows journalctl -f). With nothing named, it shows made-up
--- lines.
+-- other too. `atlui examples/logs.lua -- --journal` follows journalctl -f,
+-- once you agree to it.
+-- With nothing named, it shows made-up lines.
+--
+-- Click a line, or drag over lines, to select them (shift+Up and
+-- shift+Down move the end); ctrl+c copies them, Esc lets go.
 local ui = require("ui")
 local log = require("log")
 
@@ -15,8 +18,11 @@ local l = log.new{max = 100000}
 local source, err
 if arg[1] == "--journal" then
   source = "journalctl -f"
-  if l.run then l:run{"journalctl", "-f", "-n", "1000"}
-  else err = "--journal needs --unsafe" end
+  require("exec").allow{"journalctl -f -n 1000"} -- asked before it runs
+  ui.after(0, function()
+    local ok, e = l:run{"journalctl", "-f", "-n", "1000"}
+    if not ok then err = e end
+  end)
 elseif arg[1] then
   source = arg[1]
   local ok, e = l:follow(arg[1])

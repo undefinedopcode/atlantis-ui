@@ -6,7 +6,7 @@ package luaui
 //	local log = require("log")
 //	local l = log.new{max = 100000}  -- the newest lines kept
 //	l:follow(path)       -- as tail -F; nil and why if it may not
-//	l:run{"journalctl", "-f"}   -- a command's output (--unsafe only)
+//	l:run{"journalctl", "-f"}   -- a command's output (as exec.allow lists)
 //	l:append("a line", ...)
 //	l:clear()  l:stop()
 //	l:count()            -- lines kept; l:count("ERROR"): those with it in

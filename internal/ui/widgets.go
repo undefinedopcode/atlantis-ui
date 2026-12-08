@@ -200,6 +200,9 @@ func (t *Tree) widgetKey(b *box, k input.Key) (dirty []image.Rectangle, call fun
 	case input.KeyDown, input.KeyRight:
 		step = 1
 	}
+	if d, ok := t.logKey(b, k); ok {
+		return d, nil, true
+	}
 	if d, ok := t.codeKey(b, k); ok {
 		return d, nil, true
 	}
