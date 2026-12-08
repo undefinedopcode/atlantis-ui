@@ -296,6 +296,7 @@ func (a *App) logNode(n *ui.Node, t *lua.LTable, where string) error {
 	l.Filter = lua.LVAsString(t.RawGetString("filter"))
 	l.Highlight = lua.LVAsString(t.RawGetString("highlight"))
 	l.Numbers = lua.LVAsBool(t.RawGetString("numbers"))
+	l.ANSI = lua.LVAsBool(t.RawGetString("ansi"))
 	if ms, ok := t.RawGetString("marks").(*lua.LTable); ok {
 		for i := 1; i <= ms.MaxN(); i++ {
 			m, ok := ms.RawGetInt(i).(*lua.LTable)

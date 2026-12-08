@@ -16,7 +16,7 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog", "textarea", "number", "slider", "date", "radio", "field", "canvas"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph", "split", "dialog", "textarea", "number", "slider", "date", "radio", "field", "canvas", "terminal"}
 
 // textTypes take a string as their first item: their text.
 var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "dialog": true, "field": true, "badge": true, "stat": true, "button": true, "card": true}
@@ -109,6 +109,11 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			return nil, err
 		}
 	}
+	if n.Type == "terminal" {
+		if err := a.termNode(n, t, where); err != nil {
+			return nil, err
+		}
+	}
 	if n.Type == "badge" || n.Type == "stat" {
 		n.Props.Kind = lua.LVAsString(t.RawGetString("kind"))
 	}
@@ -162,7 +167,7 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 		}
 		n.Props.Range = &r
 	}
-	if n.Type == "log" {
+	if n.Type == "log" && typ != "terminal" { // a terminal made its log already
 		if err := a.logNode(n, t, where); err != nil {
 			return nil, err
 		}
@@ -243,6 +248,9 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 			}
 		}
 	})
+	if typ == "terminal" && t.RawGetString("follow") == lua.LNil {
+		n.Props.Follow = true // at the end, as a terminal shows it
+	}
 	if n.Type == "list" && len(n.Children) == 0 { // items: a label each
 		for _, s := range n.Items {
 			n.Children = append(n.Children, &ui.Node{Type: "label", Text: s,
@@ -260,7 +268,8 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
 		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "groups", "on_group", "layout", "flow", "directed", "on_close", "on_resize", "step",
-		"draw", "animate", "fps", "on_press", "on_release", "on_drag", "on_move":
+		"draw", "animate", "fps", "on_press", "on_release", "on_drag", "on_move",
+		"block", "session", "server", "client", "every", "input", "ansi":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":

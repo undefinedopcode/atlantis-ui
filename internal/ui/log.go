@@ -27,6 +27,9 @@ type Log struct {
 	Marks []LogMark
 	// Numbers shows each line's number.
 	Numbers bool
+	// ANSI shows the lines' SGR escapes as colours and styles (ansi.go);
+	// filters, highlights, marks and copies see the text without them.
+	ANSI bool
 }
 
 // LogMark colours lines with Match in them (minding case).
@@ -44,6 +47,10 @@ type logCache struct {
 	n       int   // how many lines were filtered
 	shown   []int // the lines that pass, or nil for all
 	lines   []string
+	// raw are the lines with their escapes, for an ANSI log (lines are
+	// then without them); nil otherwise.
+	raw  []string
+	ansi bool
 	// The selected lines, by number (as First counts), from selA to selB,
 	// so a selection stays on its lines as more come, old ones go, or
 	// the filter changes.
@@ -79,12 +86,22 @@ func (t *Tree) logPress(lb *box, p image.Point, extend bool) []image.Rectangle {
 	if !ok {
 		return nil
 	}
-	if extend && c.hasSel {
+	switch {
+	case extend && c.hasSel:
 		if c.selB == n {
 			return nil
 		}
 		c.selB = n
-	} else {
+	case extend: // a terminal's: selecting once the drag leaves the line
+		if n == c.selA {
+			return nil
+		}
+		c.selB, c.hasSel = n, true
+	case lb.n.OnInput != nil:
+		// A click on a terminal that takes keys focuses it: a selection
+		// would have ctrl+c copy rather than go to it.
+		c.selA, c.hasSel = n, false
+	default:
 		c.selA, c.selB, c.hasSel = n, n, true
 	}
 	c.pressed = true
@@ -196,6 +213,17 @@ func (c *logCache) line(i int) (string, uint64) {
 	return c.lines[i], c.first + uint64(i)
 }
 
+// rawLine is the i-th line shown with its escapes, for an ANSI log.
+func (c *logCache) rawLine(i int) string {
+	if c.shown != nil {
+		i = c.shown[i]
+	}
+	if c.raw == nil {
+		return c.lines[i]
+	}
+	return c.raw[i]
+}
+
 // logLines sets b up as a log's lines: as tall as all of them, drawn
 // as they come into view.
 func (t *Tree) logLines(b *box, n *Node, s *layout.Style, size float32) {
@@ -229,9 +257,18 @@ func (t *Tree) logLines(b *box, n *Node, s *layout.Style, size float32) {
 // only added are filtered from where the last run stopped.
 func (c *logCache) update(l *Log) {
 	f := strings.ToLower(l.Filter)
-	same := c.lines != nil && c.version == l.Version && c.filter == f
+	same := c.lines != nil && c.version == l.Version && c.filter == f && c.ansi == l.ANSI
 	if same {
 		return
+	}
+	lines := l.Lines
+	c.raw, c.ansi = nil, l.ANSI
+	if l.ANSI {
+		c.raw = l.Lines
+		lines = make([]string, len(l.Lines))
+		for i, s := range l.Lines {
+			lines[i] = StripANSI(s)
+		}
 	}
 	// The same lines as before with more after them: only the new ones
 	// need filtering. (Lines gone from the front shift the indices.)
@@ -253,13 +290,13 @@ func (c *logCache) update(l *Log) {
 			c.shown = []int{}
 		}
 	}
-	c.lines, c.first, c.version, c.filter, c.n = l.Lines, l.First, l.Version, f, len(l.Lines)
+	c.lines, c.first, c.version, c.filter, c.n = lines, l.First, l.Version, f, len(lines)
 	if f == "" {
 		c.shown = nil
 		return
 	}
-	for i := max(from, 0); i < len(l.Lines); i++ {
-		if ContainsFold(l.Lines[i], f) {
+	for i := max(from, 0); i < len(lines); i++ {
+		if ContainsFold(lines[i], f) {
 			c.shown = append(c.shown, i)
 		}
 	}
@@ -327,9 +364,6 @@ func (t *Tree) paintLog(dst *image.RGBA, b *box) {
 			f.Draw(clip, x+gutter-f.Size()-f.Advance(num), y+f.Ascent, num, th.Dim)
 		}
 		tx := x + gutter
-		if hl != "" {
-			highlight(clip, f, s, hl, tx, y, h, mix(th.BG, th.Warning, 0.45))
-		}
 		fg := th.FG
 		for _, m := range l.Marks {
 			if m.Match != "" && strings.Contains(s, m.Match) {
@@ -337,7 +371,51 @@ func (t *Tree) paintLog(dst *image.RGBA, b *box) {
 				break
 			}
 		}
+		if c.ansi && HasANSI(c.rawLine(i)) {
+			t.paintANSILine(clip, f, c.rawLine(i), tx, y, hl, s, fg)
+			continue
+		}
+		if hl != "" {
+			highlight(clip, f, s, hl, tx, y, h, mix(th.BG, th.Warning, 0.45))
+		}
 		f.Draw(clip, tx, y+f.Ascent, s, fg)
+	}
+}
+
+// paintANSILine draws a line's runs in their colours: backgrounds, then
+// the highlights (found in plain, the line without escapes), then text.
+func (t *Tree) paintANSILine(dst *image.RGBA, f *text.Face, raw string, x, y float32, hl, plain string, fg0 color.RGBA) {
+	th := t.Theme
+	h := f.LineHeight
+	runs := parseANSI(raw, ansiStyle{})
+	at := x
+	for _, r := range runs {
+		w := f.Advance(r.text)
+		if _, bg := t.runColors(r.st, fg0, th.BG); bg.A > 0 {
+			paint.FillRect(dst, paint.Rect{X0: at, Y0: y, X1: at + w, Y1: y + h}, bg)
+		}
+		at += w
+	}
+	if hl != "" {
+		highlight(dst, f, plain, hl, x, y, h, mix(th.BG, th.Warning, 0.45))
+	}
+	at = x
+	for _, r := range runs {
+		w := f.Advance(r.text)
+		c, _ := t.runColors(r.st, fg0, th.BG)
+		if c.A > 0 {
+			f.Draw(dst, at, y+f.Ascent, r.text, c)
+			if r.st.bold { // no bold monospace face: drawn again, a little over
+				f.Draw(dst, at+0.6, y+f.Ascent, r.text, c)
+			}
+			if r.st.under {
+				paint.FillRect(dst, paint.Rect{X0: at, Y0: y + f.Ascent + 1, X1: at + w, Y1: y + f.Ascent + 2}, c)
+			}
+			if r.st.strike {
+				paint.FillRect(dst, paint.Rect{X0: at, Y0: y + h/2, X1: at + w, Y1: y + h/2 + 1}, c)
+			}
+		}
+		at += w
 	}
 }
 

@@ -43,12 +43,24 @@ type atlantisMod struct {
 	started  bool
 }
 
-func (a *App) atlantisModule(L *lua.LState) int {
-	m := &atlantisMod{a: a, cmd: a.opts.AtlantisCmd, server: os.Getenv("REX_SERVER"), handlers: map[string][]*lua.LFunction{}}
-	if m.cmd == "" {
-		m.cmd = paneCLI(os.Getenv)
+// atlantis is the pane's server's command line, made once (nil with
+// --no-atlantis): for the module, and terminal nodes.
+func (a *App) atlantis() *atlantisMod {
+	if a.opts.NoAtlantis {
+		return nil
 	}
-	a.atl = m
+	if a.atl == nil {
+		m := &atlantisMod{a: a, cmd: a.opts.AtlantisCmd, server: os.Getenv("REX_SERVER"), handlers: map[string][]*lua.LFunction{}}
+		if m.cmd == "" {
+			m.cmd = paneCLI(os.Getenv)
+		}
+		a.atl = m
+	}
+	return a.atl
+}
+
+func (a *App) atlantisModule(L *lua.LState) int {
+	m := a.atlantis()
 	t := L.NewTable()
 	set := func(name string, f lua.LGFunction) { t.RawSetString(name, L.NewFunction(f)) }
 

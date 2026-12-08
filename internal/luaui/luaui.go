@@ -78,6 +78,7 @@ type App struct {
 	// drawn (by key), their metatables, and whether a frame is coming.
 	started            time.Time
 	lastDraw           map[string]float64
+	terms              map[string]*termSource // terminal nodes' sources
 	canvasMT, spriteMT *lua.LTable
 	frameSoon          bool
 	toasts             []*toast
@@ -107,7 +108,7 @@ func Load(path string, o Options) (*App, error) {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
-	a := &App{tree: ui.New(), opts: o, termTheme: !o.DefaultTheme, started: time.Now(), lastDraw: map[string]float64{}}
+	a := &App{tree: ui.New(), opts: o, termTheme: !o.DefaultTheme, started: time.Now(), lastDraw: map[string]float64{}, terms: map[string]*termSource{}}
 	a.tree.Refresh = func() { // a select opened or closed: render again
 		if a.L != nil {
 			a.rerender()
@@ -471,6 +472,7 @@ func (a *App) rerender() {
 	}
 	failed := a.errMsg != ""
 	dirty := a.tree.Set(root)
+	a.sweepTerms()
 	if a.h != nil {
 		for _, r := range dirty {
 			a.h.Invalidate(r)
@@ -528,6 +530,10 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 			h.InvalidateAll()
 		}
 	case input.Paste:
+		if f := a.tree.FocusedInput(); f != nil && e.Text != "" {
+			f("paste", e.Text)
+			return
+		}
 		dirty, call := a.tree.Paste(e.Text)
 		for _, r := range dirty {
 			h.Invalidate(r)
@@ -556,7 +562,20 @@ func (a *App) Event(h *host.Host, ev input.Event) {
 				return
 			}
 		}
-		if name == "ctrl+c" || name == "ctrl+q" {
+		if name == "ctrl+q" {
+			h.Quit()
+			return
+		}
+		// A terminal node taking input has the keys while it's focused.
+		if f := a.tree.FocusedInput(); f != nil && a.errMsg == "" && a.perms.state != permAsking && a.pal == nil {
+			text := ""
+			if e.Code == input.KeyChar && e.Mods&(input.Ctrl|input.Alt|input.Super) == 0 {
+				text = string(e.Rune)
+			}
+			f(name, text)
+			return
+		}
+		if name == "ctrl+c" {
 			h.Quit()
 			return
 		}
@@ -613,6 +632,7 @@ func (a *App) Close() {
 		stop()
 	}
 	a.stops = nil
+	a.closeTerms()
 	if a.atl != nil {
 		a.atl.close()
 	}

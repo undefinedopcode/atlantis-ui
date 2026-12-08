@@ -454,3 +454,11 @@ func (t *Tree) MeasureText(s string, size float32, bold, mono bool) (float32, fl
 	face := t.graphFace(f, size)
 	return face.Advance(s), face.LineHeight
 }
+
+// FocusedInput is the focused node's OnInput, if it has one.
+func (t *Tree) FocusedInput() func(name, text string) {
+	if b := t.byKey[t.focus]; b != nil {
+		return b.n.OnInput
+	}
+	return nil
+}

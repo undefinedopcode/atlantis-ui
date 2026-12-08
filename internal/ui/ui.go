@@ -84,6 +84,9 @@ type Node struct {
 	Tree      TreeHandlers
 	// Canvas is a canvas's drawing and callbacks (canvas.go).
 	Canvas *Canvas
+	// OnInput, set on a log, takes the keys while it has focus: a key's
+	// name ("enter", "ctrl+c"), and the text it types, if any.
+	OnInput func(name, text string)
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -1701,6 +1704,11 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 	}
 	switch {
 	case kind == input.MouseDown && button == input.ButtonLeft:
+		if fb := t.byKey[t.focus]; b == nil && fb != nil && fb.n.OnInput != nil {
+			// A click away from a terminal taking keys gives them back.
+			dirty = append(dirty, t.restate(t.focus)...)
+			t.focus = ""
+		}
 		if b != nil {
 			dirty = append(dirty, t.restate(t.press, t.focus, key)...)
 			t.press, t.focus = key, key
