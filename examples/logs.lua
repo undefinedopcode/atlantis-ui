@@ -54,7 +54,9 @@ else
   end)
 end
 
-local query, only, follow, numbers = "", false, true, false
+-- The search and the toggles are remembered (for every log).
+local view = require("store").keep("view", {query = "", only = false, numbers = false})
+local follow = true
 
 local marks = {
   {"ERROR", "red"}, {"FATAL", "red"}, {"panic", "red"},
@@ -85,25 +87,25 @@ ui.run{
       },
       err and ui.label{err, color = "red"},
       ui.row{gap = 8, align = "center",
-        ui.input{id = "search", placeholder = "Search (any case)", value = query,
-          on_change = function(s) query = s end},
-        toggle("Only matches", only, "only", function() only = not only end),
+        ui.input{id = "search", placeholder = "Search (any case)", value = view.query,
+          on_change = function(s) view.query = s end},
+        toggle("Only matches", view.only, "only", function() view.only = not view.only end),
         toggle("Follow", follow, "follow", function() follow = not follow end),
-        toggle("Numbers", numbers, "numbers", function() numbers = not numbers end),
+        toggle("Numbers", view.numbers, "numbers", function() view.numbers = not view.numbers end),
         ui.button{"Clear", id = "clear", on_click = function() l:clear() end},
       },
       ui.card{grow = 1, padding = 0,
-        ui.log{id = "log", source = l, follow = follow, numbers = numbers, marks = marks,
-          highlight = query, filter = only and query or "", size = 13},
+        ui.log{id = "log", source = l, follow = follow, numbers = view.numbers, marks = marks,
+          highlight = view.query, filter = view.only and view.query or "", size = 13},
       },
       ui.row{gap = 8,
         ui.label{l:status() ~= "" and l:status() or "live", style = "dim"},
         ui.spacer{},
-        ui.label{query ~= "" and (l:count(query, true) .. " matching") or "", style = "dim"},
+        ui.label{view.query ~= "" and (l:count(view.query, true) .. " matching") or "", style = "dim"},
       },
     }
   end,
   on_key = function(key)
-    if key == "esc" then query = "" end
+    if key == "esc" then view.query = "" end
   end,
 }

@@ -5,14 +5,17 @@
 --
 -- Tab moves between fields; Up and Down step the number; arrows move a
 -- slider, a date (by days, and weeks) and the radio buttons. Submit
--- checks the form, and after that it's checked as you type.
+-- checks the form, and after that it's checked as you type. What's
+-- typed is kept as a draft until it's sent.
 local ui = require("ui")
 
 local regions = {"eu-west-1", "eu-central-1", "us-east-1", "ap-southeast-2"}
-form = { -- global, so tests can read it
+-- The form so far, kept between runs as a draft (global, so tests can
+-- read it).
+form = require("store").keep("draft", {
   name = "", notes = "", replicas = 3, cpu = 1, memory = 2,
   date = os.date("%Y-%m-%d", os.time() + 86400), env = 1, region = nil, notify = true,
-}
+})
 local tried = false -- errors show once Submit has been pressed
 local sent = {}
 

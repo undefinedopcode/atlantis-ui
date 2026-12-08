@@ -51,6 +51,9 @@ type Options struct {
 	// arg table (arg[0] is the script), and files the log module may
 	// follow without Unsafe.
 	Args []string
+	// StateDir is where store keeps scripts' values ("": atlui in
+	// $XDG_STATE_HOME, or ~/.local/state).
+	StateDir string
 	// Approvals is the file the user's "always" answers are kept in
 	// ("": allowed.json in the config folder's atlui).
 	Approvals string
@@ -76,6 +79,8 @@ type App struct {
 	loaded        bool     // its top has run
 	afterAnswer   []func() // ui.after timers that fired while asking
 	approvalsFile string
+	store         *store
+	kept          []*kept
 	commands      lua.LValue // ui.run's: a list, or a function giving one
 	pal           *palette   // the command palette, while it shows
 	atl           *atlantisMod
@@ -134,6 +139,7 @@ func Load(path string, o Options) (*App, error) {
 	L.PreloadModule("json", a.jsonModule)
 	L.PreloadModule("exec", a.execModule)
 	L.PreloadModule("http", a.httpModule)
+	L.PreloadModule("store", a.storeModule)
 	a.path, a.approvalsFile = path, o.Approvals
 	if !o.NoAtlantis {
 		L.PreloadModule("atlantis", a.atlantisModule)
@@ -430,6 +436,7 @@ func (a *App) rerender() {
 		}
 		return
 	}
+	a.saveKept()
 	if a.errMsg == "" {
 		out := a.call(a.render, 1)
 		if out != nil {
@@ -582,6 +589,12 @@ func (a *App) Paint(dst *image.RGBA) { a.tree.Paint(dst) }
 // Close ends the Lua state and the event stream. It may be called more
 // than once.
 func (a *App) Close() {
+	if a.store != nil {
+		if a.L != nil {
+			a.saveKept()
+		}
+		a.store.close()
+	}
 	for _, stop := range a.stops {
 		stop()
 	}

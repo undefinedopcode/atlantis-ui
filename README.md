@@ -185,6 +185,30 @@ nil and an error; `json.encode(value, {indent = 2})` gives text (a table
 with only keys 1..n is an array, any other an object with its keys in
 order; `json.null` is null), or nil and an error.
 
+`require("store")` keeps a script's values between runs:
+`store.get(key, default)` (a copy of what was set), `store.set(key,
+value)` (`nil` removes it; numbers, strings, booleans and tables of
+them, 4 MB in all), `store.keys()`, `store.clear()`, `store.file`. And
+`store.keep(key, defaults)` gives a table to use as it is: read from
+`key` (its fields over the defaults'), and saved whenever a handler or
+timer has changed it, however deep:
+
+```lua
+local prefs = require("store").keep("prefs", {tab = 1, sidebar = true, collapsed = {}})
+-- later, in any handler:
+prefs.tab = 3; prefs.collapsed.core = true
+```
+
+Values are saved as JSON, so a table's keys are strings unless it's a
+list (1..n): key by names, not scattered numbers. Each script has its
+own file (by its path) in `$XDG_STATE_HOME/atlui` (or
+`~/.local/state/atlui`), written a moment after a change and when the
+UI ends, whole (a new file renamed over the old). A file that isn't
+JSON is set aside as `.bad`, not written over. Two copies of a script at
+once: the last to write wins.
+`examples/app.lua` keeps its layout and recent files, `logs.lua` its
+search, `graph.lua` its tab and collapsed groups, `form.lua` a draft.
+
 `require("exec")` runs programs, and `require("http")` fetches URLs,
 that the script lists at its top:
 

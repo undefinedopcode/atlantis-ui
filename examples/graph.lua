@@ -8,7 +8,8 @@
 -- Drag the background to pan, the wheel zooms, double click (or 0) fits;
 -- drag a node to move it. Point at a node to light its neighbours; click
 -- one for its details. Click a group's label to collapse it into one
--- node; click that node to expand it again.
+-- node; click that node to expand it again. The tab and collapsed
+-- groups are remembered.
 local ui = require("ui")
 local fs = require("fs")
 
@@ -108,32 +109,38 @@ packages, module = goImports()
 
 local tabs = {"Services", "Pipeline", "Network"}
 if packages then tabs[#tabs + 1] = "Packages" end
-local tab = 1
+-- Kept between runs: the tab, and which groups are collapsed (by the
+-- tab's name, then the group's id).
+local view = require("store").keep("view", {tab = 1, collapsed = {}})
+local tab = math.min(view.tab, #tabs)
 local selected = {}
-local collapsed = {} -- by tab, then group id
 
--- g's groups, collapsed as the user left them.
+local function collapsedHere()
+  view.collapsed[tabs[tab]] = view.collapsed[tabs[tab]] or {}
+  return view.collapsed[tabs[tab]]
+end
+
+-- g's groups, collapsed as the user left them (a group only nodes name,
+-- as the packages' folders, is listed once it's collapsed).
 local function groups(g)
-  local out = {}
+  local here, out, listed = collapsedHere(), {}, {}
   for i, gr in ipairs(g.groups or {}) do
-    out[i] = {gr[1], id = gr.id, kind = gr.kind, color = gr.color,
-      collapsed = collapsed[tab] and collapsed[tab][gr.id] or nil}
+    out[i] = {gr[1], id = gr.id, kind = gr.kind, color = gr.color, collapsed = here[gr.id]}
+    listed[gr.id] = true
+  end
+  for id in pairs(here) do
+    if not listed[id] then out[#out + 1] = {id, id = id, collapsed = true} end
   end
   return out
 end
 local function toggle(id)
-  collapsed[tab] = collapsed[tab] or {}
-  collapsed[tab][id] = not collapsed[tab][id] or nil
-  -- named but not declared (the packages' folders): declare it
-  local g = ({services, pipeline, network, packages})[tab]
-  g.groups = g.groups or {}
-  for _, gr in ipairs(g.groups) do if gr.id == id then return end end
-  g.groups[#g.groups + 1] = {id, id = id}
+  local here = collapsedHere()
+  here[id] = not here[id] or nil
 end
 
 local function info(g, id)
   if not id then return ui.label{"Click a node.", style = "dim"} end
-  if collapsed[tab] and collapsed[tab][id] then
+  if collapsedHere()[id] then
     local members = {}
     for _, n in ipairs(g.nodes) do if n.group == id then members[#members + 1] = n.id or n[1] end end
     return ui.column{gap = 12,
@@ -178,7 +185,7 @@ ui.run{
         ui.label{tab == 4 and module or "drag to pan · wheel to zoom · double click to fit · drag nodes",
           style = "dim", nowrap = true, min_width = 0, shrink = 1},
       },
-      ui.tabs{id = "tabs", items = tabs, selected = tab, on_select = function(i) tab = i end},
+      ui.tabs{id = "tabs", items = tabs, selected = tab, on_select = function(i) tab, view.tab = i, i end},
       ui.row{gap = 14, grow = 1,
         ui.graph{id = "graph" .. tab, nodes = g.nodes, edges = g.edges, groups = groups(g), on_group = toggle,
           layout = opts.layout, flow = opts.flow, directed = opts.directed,

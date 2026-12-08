@@ -6,15 +6,21 @@
 -- Drag the dividers. ctrl+k (or ctrl+shift+p) opens the palette; the
 -- commands' keys work anywhere: ctrl+b the sidebar, ctrl+o go to a file,
 -- ctrl+l line numbers, ctrl+j the details pane, ctrl+r swap the panes.
+-- The layout, the open file and recent ones are remembered, for each
+-- folder.
 local ui = require("ui")
 local fs = require("fs")
 
 local root = arg[1]
 local listed, picked, text, err = {}, nil, nil, nil
-local sidebar, details, numbers, swapped = true, true, true, false
 local dialog -- nil, "goto", "about" or "close"
 local query, gotoSel = "", 1
-local recent = {}
+
+-- Kept between runs, for this folder.
+local prefs = require("store").keep("layout", {sidebar = true, details = true, numbers = true, swapped = false,
+  side = 0.25, main = 0.7})
+local here = require("store").keep("folder:" .. (root or ""), {recent = {}})
+local recent = here.recent
 
 local function read(dir) listed[dir] = fs.list(dir) or {} end
 if root then read(root) end
@@ -38,7 +44,10 @@ local function open(path)
   text, err = fs.read(path)
   for i, p in ipairs(recent) do if p == path then table.remove(recent, i) break end end
   table.insert(recent, 1, path)
+  recent[9] = nil
+  here.open = path
 end
+if root and here.open then open(here.open) end
 
 -- Every file under root, for "Go to file" (read as far as it's cheap).
 local function allFiles()
@@ -78,10 +87,10 @@ local commands = {
     files = files or allFiles()
     dialog, query, gotoSel = "goto", "", 1
   end},
-  {"Toggle sidebar", key = "ctrl+b", run = function() sidebar = not sidebar end},
-  {"Toggle details pane", key = "ctrl+j", run = function() details = not details end},
-  {"Toggle line numbers", key = "ctrl+l", run = function() numbers = not numbers end},
-  {"Swap panes", key = "ctrl+r", detail = "the file below its details, or above", run = function() swapped = not swapped end},
+  {"Toggle sidebar", key = "ctrl+b", run = function() prefs.sidebar = not prefs.sidebar end},
+  {"Toggle details pane", key = "ctrl+j", run = function() prefs.details = not prefs.details end},
+  {"Toggle line numbers", key = "ctrl+l", run = function() prefs.numbers = not prefs.numbers end},
+  {"Swap panes", key = "ctrl+r", detail = "the file below its details, or above", run = function() prefs.swapped = not prefs.swapped end},
   {"Close file", key = "ctrl+w", run = function()
     if picked then dialog = "close" else ui.toast("No file is open.", {kind = "warning"}) end
   end},
@@ -121,7 +130,7 @@ local function closeDialog()
     ui.row{gap = 8, justify = "end",
       ui.button{"Cancel", id = "close-no", on_click = function() dialog = nil end},
       ui.button{"Close it", id = "close-yes", primary = true, on_click = function()
-        dialog, picked, text = nil, nil, nil
+        dialog, picked, text, here.open = nil, nil, nil, nil
         ui.toast("Closed.", {duration = 1500})
       end},
     },
@@ -136,7 +145,7 @@ local function filePane()
   end
   return ui.column{grow = 1, gap = 8, padding = {0, 0, 0, 4},
     ui.label{picked:sub(#root + 2), style = "bold", nowrap = true, min_width = 0},
-    err and ui.label{err, color = "red"} or ui.code{text, id = "code", name = picked, numbers = numbers, grow = 1},
+    err and ui.label{err, color = "red"} or ui.code{text, id = "code", name = picked, numbers = prefs.numbers, grow = 1},
   }
 end
 
@@ -168,14 +177,15 @@ ui.run{
   end,
   render = function()
     local main = filePane()
-    if details then
+    if prefs.details then
       local a, b = main, detailsPane()
-      if swapped then a, b = b, a end
-      main = ui.split{id = "main-split", direction = "column", ratio = 0.7, a, b}
+      if prefs.swapped then a, b = b, a end
+      main = ui.split{id = "main-split", direction = "column", ratio = prefs.main,
+        on_resize = function(r) prefs.main = r end, a, b}
     end
     local body = main
-    if sidebar then
-      body = ui.split{id = "side-split", ratio = 0.25,
+    if prefs.sidebar then
+      body = ui.split{id = "side-split", ratio = prefs.side, on_resize = function(r) prefs.side = r end,
         ui.card{padding = 6, grow = 1,
           ui.tree{id = "files", items = root and items(root) or {}, selected = picked, on_select = open,
             on_expand = function(id, isOpen) if isOpen and not listed[id] then read(id) end end}},
