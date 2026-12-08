@@ -89,11 +89,11 @@ type Host struct {
 	posts  chan func()
 	quit   bool
 
-	enhanced  bool
+	enhanced bool
 	// pixelMouse: mouse positions come in pixels (mode 1016), not cells.
 	pixelMouse bool
-	cellKnown bool // the cell size came from the terminal
-	cell      image.Point
+	cellKnown  bool // the cell size came from the terminal
+	cell       image.Point
 
 	lastFrame time.Time
 	frameDue  *time.Timer
