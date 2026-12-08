@@ -145,3 +145,46 @@ func Arc(dst *image.RGBA, cx, cy, r, w, a0, a1 float32, round bool, c color.RGBA
 		}
 	}
 }
+
+// Polygon fills the convex polygon pts, antialiased.
+func Polygon(dst *image.RGBA, pts []Point, c color.RGBA) {
+	if len(pts) < 3 {
+		return
+	}
+	var r Rect
+	r.X0, r.Y0, r.X1, r.Y1 = pts[0].X, pts[0].Y, pts[0].X, pts[0].Y
+	for _, p := range pts {
+		r.X0, r.Y0, r.X1, r.Y1 = min(r.X0, p.X), min(r.Y0, p.Y), max(r.X1, p.X), max(r.Y1, p.Y)
+	}
+	// Winding: inside is the side every edge's normal agrees on.
+	area := float32(0)
+	for i := range pts {
+		a, b := pts[i], pts[(i+1)%len(pts)]
+		area += a.X*b.Y - b.X*a.Y
+	}
+	sign := float32(1)
+	if area < 0 {
+		sign = -1
+	}
+	clip := r.Inset(-1).Bounds().Intersect(dst.Bounds())
+	for y := clip.Min.Y; y < clip.Max.Y; y++ {
+		py := float32(y) + 0.5
+		for x := clip.Min.X; x < clip.Max.X; x++ {
+			px := float32(x) + 0.5
+			d := float32(math.MaxFloat32) // signed distance inside: the least
+			for i := range pts {
+				a, b := pts[i], pts[(i+1)%len(pts)]
+				ex, ey := b.X-a.X, b.Y-a.Y
+				l := float32(math.Hypot(float64(ex), float64(ey)))
+				if l == 0 {
+					continue
+				}
+				d = min(d, sign*(ex*(py-a.Y)-ey*(px-a.X))/l)
+			}
+			if cov := min(max(d+0.5, 0), 1); cov > 0 {
+				off := dst.PixOffset(x, y)
+				blend(dst.Pix[off:off+4], c, cov)
+			}
+		}
+	}
+}

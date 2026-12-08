@@ -61,6 +61,8 @@ type Node struct {
 	// Viz is a heatmap's, treemap's or timeline's data; OnPick is given
 	// the id of an item pressed.
 	Viz *Viz
+	// Graph is a graph view's nodes and edges.
+	Graph *Graph
 	// Stat is a stat tile's figures.
 	Stat   *Stat
 	OnPick func(id string)
@@ -235,6 +237,8 @@ type Tree struct {
 	logs                map[string]*logCache
 	trees               map[string]*treeState
 	codes               map[string]*codeCache
+	graphs              map[string]*graphState
+	gdrag               *graphDrag
 	// open is the select whose popup shows (its key); popupFrom the
 	// popup's first box in boxes (0: none).
 	open      string
@@ -322,6 +326,11 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	for k := range t.codes {
 		if t.byKey[k] == nil || t.byKey[k].codeLines == nil {
 			delete(t.codes, k)
+		}
+	}
+	for k := range t.graphs {
+		if t.byKey[k] == nil || t.byKey[k].n.Type != "graph" {
+			delete(t.graphs, k)
 		}
 	}
 	for k := range t.trees {
@@ -456,6 +465,8 @@ func (t *Tree) signature(b *box) uint64 {
 		fmt.Fprint(h, b.code.sum, lo, hi, t.focus == b.parent.key)
 	case "progress", "gauge":
 		fmt.Fprint(h, p.Progress, b.n.Items)
+	case "graph":
+		fmt.Fprint(h, t.graphSig(b))
 	case "heatmap", "treemap", "timeline":
 		fmt.Fprintf(h, "%v", vizSig(b.n.Viz))
 		if t.chartKey == b.key {
@@ -583,6 +594,8 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		t.richBox(b, n)
 	case "heatmap", "treemap", "timeline":
 		t.vizBox(b, n, &s, size)
+	case "graph":
+		t.graphBox(b, n, &s, size)
 	case "markdown":
 		s.Direction = layout.Column
 		s.Gap = [2]float32{size * 0.75, size * 0.75}
@@ -979,6 +992,8 @@ func (t *Tree) paintBox(dst *image.RGBA, b *box) {
 		t.paintRich(dst, b, in)
 	case "heatmap", "treemap", "timeline":
 		t.paintViz(dst, b)
+	case "graph":
+		t.paintGraph(dst, b)
 	case "codelines":
 		t.paintCode(dst, b)
 	case "gauge":
@@ -1406,7 +1421,28 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		case input.ScrollRight:
 			dx = step
 		}
+		if gb := t.graphAt(p); gb != nil {
+			at := paint.Point{X: float32(p.X), Y: float32(p.Y)}
+			switch kind {
+			case input.ScrollUp:
+				return t.graphZoom(gb, 1.15, at), nil
+			case input.ScrollDown:
+				return t.graphZoom(gb, 1/1.15, at), nil
+			}
+			st := t.graphView(gb)
+			st.panX -= dx
+			st.fit = false
+			return t.restate(gb.key), nil
+		}
 		return t.scrollBy(t.scrollAt(p, dx, dy), dx, dy), nil
+	}
+	if t.gdrag != nil {
+		switch kind {
+		case input.MouseDrag:
+			return t.graphDragTo(p), nil
+		case input.MouseUp:
+			return t.graphRelease()
+		}
 	}
 	if t.drag != nil {
 		switch kind {
@@ -1423,10 +1459,17 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			t.drag = d
 			return append(dirty, t.restate(d.key)...), nil
 		}
+		if gb := t.graphAt(p); gb != nil && t.open == "" {
+			dirty := t.restate(t.focus, gb.key)
+			t.focus = gb.key
+			t.graphPress(gb, p)
+			return dirty, nil
+		}
 	}
 	if kind == input.MouseMoved || kind == input.MouseDrag || kind == input.MouseDown {
 		dirty = append(dirty, t.chartHover(p)...)
 		dirty = append(dirty, t.richHover(p)...)
+		dirty = append(dirty, t.graphHover(p)...)
 	}
 	if kind == input.MouseUp && button == input.ButtonLeft && t.press == "" {
 		if pick := t.vizPick(p); pick != nil {
@@ -1509,6 +1552,11 @@ func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled 
 	}
 	if b := t.byKey[t.focus]; b != nil && b.input != nil {
 		if dirty, call, ok := t.edit(b, k); ok {
+			return dirty, call, true
+		}
+	}
+	if b := t.byKey[t.focus]; b != nil && b.n.Type == "graph" {
+		if dirty, call, ok := t.graphKey(b, k); ok {
 			return dirty, call, true
 		}
 	}

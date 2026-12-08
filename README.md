@@ -76,6 +76,17 @@ are puddle's, in pixels. Nodes:
   coloured by `good = "up"` or `"down"` (green the right way, red the
   wrong), and a sparkline of `values` in the `kind`'s or `color`'s
   colour
+- `graph`: `nodes = {{"label", id = ..., detail = ..., kind = ...,
+  color = ..., shape = "box" | "pill" | "circle"}, ...}` (or strings),
+  `edges = {{"from", "to", label = ..., kind = ..., color = ...,
+  dashed = true}, ...}` (nodes only an edge names are added).
+  `layout = "layered"` (the default: layers flowing `flow = "right"` or
+  `"down"`, crossings kept few, edges curving) or `"force"`;
+  `directed = false` drops the arrows. Drag the background or use the
+  arrows to pan, the wheel or `+`/`-` to zoom, double click or `0` to
+  fit; nodes can be dragged. The pointer over a node lights it and its
+  neighbours; a press gives `on_pick(id)`, `selected = id` rings one,
+  and Enter on it gives `on_activate(id)`
 - `heatmap`: `values = {{...}, ...}` (rows of numbers; `nil` for none),
   `row_labels`, `column_labels`, `unit`, `min`/`max` for the colour
   scale, `color` for the hot end
@@ -149,7 +160,8 @@ file browser.
 `examples/logs.lua` is a log viewer; `examples/widgets.lua` shows the
 smaller widgets, `examples/charts.lua` the charts,
 `examples/code.lua` a code browser with diffs, `examples/markdown.lua`
-a markdown reader, `examples/status.lua` stat tiles, badges and toasts, `examples/viz.lua` a heatmap, a treemap of a folder's
+a markdown reader, `examples/graph.lua` graphs (a service map, a pipeline, a
+network, and a Go module's packages), `examples/status.lua` stat tiles, badges and toasts, `examples/viz.lua` a heatmap, a treemap of a folder's
 disk use and a timeline.
 
 `require("atlantis")` reaches the server the pane belongs to

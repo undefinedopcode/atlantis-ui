@@ -16,7 +16,7 @@ import (
 
 // types are the node types ui.<type>{...} makes.
 var types = []string{"column", "row", "grid", "card", "label", "button", "spacer", "box", "scroll", "input", "list", "table", "image", "log",
-	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat"}
+	"checkbox", "switch", "progress", "sparkline", "tabs", "select", "tree", "chart", "gauge", "donut", "code", "text", "markdown", "heatmap", "treemap", "timeline", "badge", "stat", "graph"}
 
 // textTypes take a string as their first item: their text.
 var textTypes = map[string]bool{"checkbox": true, "switch": true, "gauge": true, "donut": true, "code": true, "markdown": true, "label": true, "badge": true, "stat": true, "button": true, "card": true}
@@ -83,6 +83,11 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 		} else {
 			v, _ := t.RawGetString("value").(lua.LNumber)
 			n.Items = []string{fmt.Sprintf("%.0f%%", float64(v)*100)}
+		}
+	}
+	if n.Type == "graph" {
+		if err := a.graphNode(n, t, where); err != nil {
+			return nil, err
 		}
 	}
 	if n.Type == "badge" || n.Type == "stat" {
@@ -229,7 +234,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
-		"row_labels", "column_labels", "time", "on_pick", "delta", "good":
+		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "layout", "flow", "directed":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -808,6 +813,104 @@ func (a *App) vizNode(n *ui.Node, t *lua.LTable, where string) error {
 			a.call(f, 0, lua.LString(id))
 			a.rerender()
 		}
+	}
+	return nil
+}
+
+// graphNode reads a graph's nodes ({"label", id, detail, kind, color,
+// shape}, or a string), edges ({"from", "to", label, kind, color,
+// dashed}), layout, flow, on_pick and on_activate. Nodes only named by
+// an edge are added.
+func (a *App) graphNode(n *ui.Node, t *lua.LTable, where string) error {
+	g := &ui.Graph{Layout: lua.LVAsString(t.RawGetString("layout")), Flow: lua.LVAsString(t.RawGetString("flow")),
+		Undirected: t.RawGetString("directed") == lua.LFalse}
+	switch g.Layout {
+	case "", "layered", "force":
+	default:
+		return fmt.Errorf("%s: layout is \"layered\" or \"force\", not %q", where, g.Layout)
+	}
+	switch g.Flow {
+	case "", "right", "down":
+	default:
+		return fmt.Errorf("%s: flow is \"right\" or \"down\", not %q", where, g.Flow)
+	}
+	seen := map[string]bool{}
+	str := func(it *lua.LTable, k string) string {
+		if v := it.RawGetString(k); v != lua.LNil {
+			return lua.LVAsString(v)
+		}
+		return ""
+	}
+	if list, ok := t.RawGetString("nodes").(*lua.LTable); ok {
+		for i := 1; i <= list.MaxN(); i++ {
+			var gn ui.GraphNode
+			switch v := list.RawGetInt(i).(type) {
+			case lua.LString:
+				gn.Label = string(v)
+			case *lua.LTable:
+				gn.Label = lua.LVAsString(v.RawGetInt(1))
+				if s := str(v, "label"); s != "" {
+					gn.Label = s
+				}
+				gn.ID, gn.Detail, gn.Kind, gn.Shape = str(v, "id"), str(v, "detail"), str(v, "kind"), str(v, "shape")
+				switch gn.Shape {
+				case "", "box", "pill", "circle":
+				default:
+					return fmt.Errorf("%s: node %d: shape is box, pill or circle, not %q", where, i, gn.Shape)
+				}
+				if c := v.RawGetString("color"); c != lua.LNil {
+					col, err := a.color(c)
+					if err != nil {
+						return fmt.Errorf("%s: node %d: %w", where, i, err)
+					}
+					gn.Color = col
+				}
+			default:
+				return fmt.Errorf("%s: nodes are strings or {label, id = ...}", where)
+			}
+			if gn.ID == "" {
+				gn.ID = gn.Label
+			}
+			if !seen[gn.ID] {
+				seen[gn.ID] = true
+				g.Nodes = append(g.Nodes, gn)
+			}
+		}
+	}
+	if list, ok := t.RawGetString("edges").(*lua.LTable); ok {
+		for i := 1; i <= list.MaxN(); i++ {
+			v, ok := list.RawGetInt(i).(*lua.LTable)
+			if !ok {
+				return fmt.Errorf("%s: edges are {\"from\", \"to\", label = ...}", where)
+			}
+			e := ui.GraphEdge{From: lua.LVAsString(v.RawGetInt(1)), To: lua.LVAsString(v.RawGetInt(2)),
+				Label: str(v, "label"), Kind: str(v, "kind"), Dashed: lua.LVAsBool(v.RawGetString("dashed"))}
+			if e.From == "" || e.To == "" {
+				return fmt.Errorf("%s: edge %d wants two node ids", where, i)
+			}
+			if c := v.RawGetString("color"); c != lua.LNil {
+				col, err := a.color(c)
+				if err != nil {
+					return fmt.Errorf("%s: edge %d: %w", where, i, err)
+				}
+				e.Color = col
+			}
+			for _, id := range []string{e.From, e.To} {
+				if !seen[id] {
+					seen[id] = true
+					g.Nodes = append(g.Nodes, ui.GraphNode{ID: id, Label: id})
+				}
+			}
+			g.Edges = append(g.Edges, e)
+		}
+	}
+	n.Graph = g
+	n.OnActivate = nil // not a list's
+	if f, ok := t.RawGetString("on_pick").(*lua.LFunction); ok {
+		n.OnPick = func(id string) { a.call(f, 0, lua.LString(id)); a.rerender() }
+	}
+	if f, ok := t.RawGetString("on_activate").(*lua.LFunction); ok {
+		g.OnActivate = func(id string) { a.call(f, 0, lua.LString(id)); a.rerender() }
 	}
 	return nil
 }
