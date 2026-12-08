@@ -3,6 +3,7 @@
 //
 //	atlui [--unsafe] [--log FILE] [--no-atlantis] app.lua   (flags may follow it)
 //	atlui --png out.png app.lua      paint a 120×40 pane and quit
+//	  (--png-size 80x24 for another)
 package main
 
 import (
@@ -23,7 +24,8 @@ func main() {
 	theme := flag.String("theme", "terminal", "colours: terminal (the terminal's, where it says) or default")
 	noAtl := flag.Bool("no-atlantis", false, "leave out the atlantis module")
 	atlCmd := flag.String("atlantis-cmd", os.Getenv("ATLUI_ATLANTIS"), "the command the atlantis module runs ($ATLUI_ATLANTIS; default: the pane's server's, from $REX_BIN_DIR, else atlantis)")
-	shot := flag.String("png", "", "paint one frame of a 120x40 pane (9x18 cells) to this PNG and quit")
+	shot := flag.String("png", "", "paint one frame of a pane (9x18 cells) to this PNG and quit")
+	shotSize := flag.String("png-size", "120x40", "--png's pane, in cells: COLSxROWS")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua [args...]")
 		flag.PrintDefaults()
@@ -50,7 +52,11 @@ func main() {
 	}
 	defer app.Close()
 	if *shot != "" {
-		img := app.Snapshot(surface.Geometry{Cols: 120, Rows: 40, CellW: 9, CellH: 18})
+		var cols, rows int
+		if _, err := fmt.Sscanf(*shotSize, "%dx%d", &cols, &rows); err != nil || cols < 1 || rows < 1 {
+			fail(fmt.Errorf("--png-size %q: want COLSxROWS, like 80x24", *shotSize))
+		}
+		img := app.Snapshot(surface.Geometry{Cols: cols, Rows: rows, CellW: 9, CellH: 18})
 		f, err := os.Create(*shot)
 		if err == nil {
 			err = png.Encode(f, img)

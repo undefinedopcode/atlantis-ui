@@ -269,6 +269,12 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		p.MaxHeight, err = dimension(v)
 	case "basis":
 		p.Basis, err = dimension(v)
+	case "stack":
+		p.Stack = num()
+	case "hide_below":
+		p.HideBelow = num()
+	case "min_column":
+		p.MinColumn = num()
 	case "grow":
 		p.Grow = fp()
 	case "shrink":

@@ -20,6 +20,7 @@ make                  # bin/atlui; needs ../atlantis checked out (its Lua)
 make install          # ~/.local/bin/atlui (PREFIX=... for elsewhere)
 bin/atlui examples/dashboard.lua
 bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
+bin/atlui --png shot.png --png-size 60x24 examples/status.lua   # a small pane
 ```
 
 `render` is called again after every handler, timer (`ui.every`,
@@ -33,7 +34,14 @@ fn}, ...}}` (or a function giving the list) gives the app commands: each
 alt or super), and ctrl+k or ctrl+shift+p (or `ui.palette()`) opens a
 palette that finds them by name. Rows and columns take `wrap = true`.
 Tab moves focus, Enter clicks, ctrl+c quits. Layout fields
-are puddle's, in pixels. Nodes:
+are puddle's, in pixels.
+
+Layout can follow the room a node gets (in a split pane as much as in
+a small one), in pixels: `stack = 700` lays a row out as a column while
+it's narrower; `hide_below = 600` leaves a node out while its parent's
+content is narrower; a grid's `min_column = 200` gives it as many
+equal columns as fit at that width (no more than it has children).
+`ui.size()` gives the pane's size, for anything else. Nodes:
 
 - `column`, `row`, `grid`, `box`, `card`, `spacer`, `label`, `button`;
   a `nowrap` label too long for its box ends in "…", and `text_align`

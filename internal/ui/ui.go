@@ -116,6 +116,8 @@ type Props struct {
 	Error, Hint, Unit string
 	HideValue         bool
 	Columns, Rows     []layout.Track
+	// Stack, HideBelow and MinColumn: responsive.go.
+	Stack, HideBelow, MinColumn float32
 	// Column and Row are grid lines to start at (from 1), and the spans
 	// how many tracks to cover.
 	Column, Row, ColumnSpan, RowSpan int
@@ -265,6 +267,7 @@ type Tree struct {
 	inputs              map[string]*inputState
 	lists               map[string]*listState
 	pictures            map[string]*picture
+	resp                map[string]respState // responsive decisions, by key
 	logs                map[string]*logCache
 	trees               map[string]*treeState
 	codes               map[string]*codeCache
@@ -338,14 +341,23 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	if root == nil {
 		return t.diff(old)
 	}
-	lroot := t.build(root, nil, "0")
-	if root.Props.Width.Kind == layout.DimAuto {
-		lroot.Style.Size[0] = layout.Percent(1)
+	for pass := 0; ; pass++ {
+		lroot := t.build(root, nil, "0")
+		if root.Props.Width.Kind == layout.DimAuto {
+			lroot.Style.Size[0] = layout.Percent(1)
+		}
+		if root.Props.Height.Kind == layout.DimAuto {
+			lroot.Style.Size[1] = layout.Percent(1)
+		}
+		layout.Compute(lroot, t.w, t.h)
+		if pass == 2 || !t.decide() {
+			break
+		}
+		// Again, as decided: from a clean slate.
+		t.found = nil
+		t.boxes = t.boxes[:0]
+		t.byKey = map[string]*box{}
 	}
-	if root.Props.Height.Kind == layout.DimAuto {
-		lroot.Style.Size[1] = layout.Percent(1)
-	}
-	layout.Compute(lroot, t.w, t.h)
 	t.place()
 	t.buildDialogs()
 	if t.dialogFrom == 0 && t.returnFocus != "" {
@@ -373,6 +385,11 @@ func (t *Tree) Set(root *Node) []image.Rectangle {
 	for k := range t.inputs {
 		if t.byKey[k] == nil || t.byKey[k].input == nil {
 			delete(t.inputs, k)
+		}
+	}
+	for k := range t.resp {
+		if t.byKey[k] == nil {
+			delete(t.resp, k)
 		}
 	}
 	for k := range t.codes {
@@ -742,6 +759,7 @@ func (t *Tree) build(n *Node, parent *box, path string) *layout.Node {
 		}
 	}
 	applyProps(&s, n.Props)
+	t.applyResponsive(b, &s)
 	ln.Style = s
 	first := len(t.boxes)
 	for i, c := range children {

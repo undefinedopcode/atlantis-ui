@@ -80,7 +80,7 @@ end
 local function summary()
   if not sys then return ui.label{err or "", style = "warning"} end
   local mem = sys.memory
-  return ui.grid{columns = 4, gap = 12,
+  return ui.grid{min_column = 180, gap = 12, -- as many as fit
     stat("CPU · " .. sys.cpus .. " cores", string.format("%.0f%%", sys.cpu), nil, sys.cpu / 100),
     stat("Memory", string.format("%.1f of %.1f GB", mem.used / 2^30, mem.total / 2^30), nil, mem.used / mem.total),
     stat("Load", string.format("%.2f  %.2f  %.2f", sys.load[1], sys.load[2], sys.load[3]), "1, 5 and 15 min"),
@@ -96,11 +96,11 @@ end
 
 local function details(p)
   if not p then
-    return ui.card{"Nothing selected", width = 300,
+    return ui.card{"Nothing selected", width = 300, hide_below = 760, -- only with room
       ui.label{"Select a process to see it.", style = "dim"}}
   end
   local started = p.started and os.date("%Y-%m-%d %H:%M:%S", p.started) or "?"
-  return ui.card{p.name, width = 300, gap = 10,
+  return ui.card{p.name, width = 300, gap = 10, hide_below = 760,
     ui.label{p.command, style = "dim"},
     ui.grid{columns = {80, "1fr"}, gap = {8, 4},
       ui.label{"PID", style = "dim"}, ui.label{tostring(p.pid)},

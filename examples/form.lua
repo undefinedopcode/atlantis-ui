@@ -62,8 +62,8 @@ ui.run{
         ui.label{string.format("%d × %s, %s", s.replicas, s.region, s.date), style = "dim"}}
     end
     return ui.scroll{
-      ui.row{padding = 20, gap = 20, align = "start",
-        ui.card{"New deployment", width = 560, gap = 16,
+      ui.row{padding = 20, gap = 20, align = "start", stack = 900, -- one above the other, when narrow
+        ui.card{"New deployment", width = "100%", max_width = 560, gap = 16,
           ui.field{"Name", error = e.name, hint = "Lower case, like checkout-api.",
             ui.input{id = "name", value = form.name, placeholder = "service name",
               on_change = function(s) form.name = s end, on_submit = submit}},

@@ -75,16 +75,17 @@ ui.run{
     end
     return ui.column{padding = 20, gap = 16,
       ui.row{align = "center", gap = 10,
-        ui.label{"Status", size = 24, style = "bold"},
-        ui.badge{"production", kind = "error"},
-        ui.badge{"eu-west-1"},
+        ui.label{"Status", size = 24, style = "bold", nowrap = true, shrink = 0},
+        -- In a narrow pane the badges go, and the tiles take fewer columns.
+        ui.badge{"production", kind = "error", hide_below = 600},
+        ui.badge{"eu-west-1", hide_below = 600},
         ui.spacer{},
         ui.button{"Deploy billing", id = "deploy", primary = true, on_click = deploy},
         ui.button{"Fail something", id = "fail", on_click = function()
           ui.toast("search: connection refused (10.0.4.17:9200)", {title = "Health check failed", kind = "error", duration = 0})
         end},
       },
-      ui.grid{columns = 4, gap = 14,
+      ui.grid{min_column = 200, gap = 14,
         ui.stat{"Requests / s", value = string.format("%.0f", rps[#rps]), delta = change(rps), good = "up", values = rps},
         ui.stat{"Error rate", value = string.format("%.2f%%", errs[#errs]), delta = change(errs), good = "down",
           values = errs, kind = "error"},
