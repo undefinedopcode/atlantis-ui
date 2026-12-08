@@ -91,6 +91,17 @@ type Node struct {
 	// opens at the pointer on a right press (menu.go).
 	Menu, ContextMenu []MenuItem
 	menuInfo          *menuInfo // a menuitem's
+	// Drag makes a node draggable; OnDrop makes it take drops of the
+	// kinds it Accepts (none: any); OnReorder makes a container's
+	// children draggable among themselves, from and to counting from 0
+	// (dnd.go).
+	Drag      *DragSpec
+	OnDrop    DropFunc
+	Accepts   []string
+	OnReorder func(from, to int)
+	// OnFiles takes files dropped on the pane while the pointer is over
+	// the node.
+	OnFiles func(paths []string)
 }
 
 // Props are a node's layout and look. Zero values mean the type's
@@ -328,6 +339,7 @@ type Tree struct {
 	After func(d time.Duration, f func())
 	menu  *menuState
 	tip   tipState
+	dnd   *dndState
 }
 
 // New makes an empty tree with the default theme and the Go fonts.
@@ -955,6 +967,7 @@ func (t *Tree) Paint(dst *image.RGBA) {
 		ring := dst.SubImage(focused.visible().Intersect(area)).(*image.RGBA)
 		paint.Box{Radius: r + 3, Border: t.Theme.Focus, BorderW: 2}.Draw(ring, focused.rect.Inset(-focusRing))
 	}
+	t.paintDnd(dst)
 }
 
 // bar is one scroll bar: its track and thumb, and how far one pixel of
@@ -1629,6 +1642,18 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 		}
 		return t.scrollBy(t.scrollAt(p, dx, dy), dx, dy), nil
 	}
+	if t.dnd != nil {
+		switch kind {
+		case input.MouseDrag:
+			if dirty, ok := t.dndMove(p); ok {
+				return dirty, nil
+			}
+		case input.MouseUp:
+			if dirty, call, was := t.dndRelease(); was {
+				return dirty, call
+			}
+		}
+	}
 	if t.slideKey != "" {
 		if sb := t.byKey[t.slideKey]; sb != nil {
 			switch kind {
@@ -1724,6 +1749,9 @@ func (t *Tree) Pointer(kind input.MouseKind, button input.Button, p image.Point)
 			t.graphPress(gb, p)
 			return dirty, nil
 		}
+	}
+	if kind == input.MouseDown && button == input.ButtonLeft {
+		t.dndPress(p)
 	}
 	if kind == input.MouseMoved || kind == input.MouseDrag || kind == input.MouseDown {
 		dirty = append(dirty, t.chartHover(p)...)
@@ -1833,6 +1861,9 @@ func (t *Tree) Key(k input.Key) (dirty []image.Rectangle, click func(), handled 
 		return nil, nil, false
 	}
 	t.hideTip()
+	if dirty, ok := t.dndKey(k); ok {
+		return dirty, nil, true
+	}
 	if dirty, call, ok := t.menuKey(k); ok {
 		return dirty, call, true
 	}

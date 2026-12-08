@@ -122,6 +122,7 @@ func (a *App) tableNode(t *lua.LTable, path string) (*ui.Node, error) {
 		}
 		n.Menu = items
 	}
+	a.dndNode(n, t)
 	if cm := t.RawGetString("context_menu"); cm != lua.LNil {
 		items, err := a.menuItems(cm, where+".context_menu", false)
 		if err != nil {
@@ -284,7 +285,8 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
 		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "groups", "on_group", "layout", "flow", "directed", "on_close", "on_resize", "step",
 		"draw", "animate", "fps", "on_press", "on_release", "on_drag", "on_move",
-		"block", "session", "server", "client", "every", "input", "ansi", "context_menu":
+		"block", "session", "server", "client", "every", "input", "ansi", "context_menu",
+		"drag", "drag_kind", "drag_label", "accepts", "on_drop", "on_reorder", "on_files":
 	case "tooltip":
 		p.Tooltip = lua.LVAsString(v)
 	case "width":

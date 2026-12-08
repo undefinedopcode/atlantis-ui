@@ -159,6 +159,58 @@ func RunTests(path string, out io.Writer, o Options) (TestResult, error) {
 		after(L, t)
 		return 0
 	})
+	method("drag", func(L *lua.LState) int { // from one node onto another: (from, to, "top"|"bottom"|"left"|"right")
+		t := check(L)
+		fr, err := t.find(L.Get(2))
+		if err != nil {
+			L.RaiseError("drag: %s", err)
+		}
+		start := image.Pt(int(fr.X0+fr.X1)/2, int(fr.Y0+fr.Y1)/2)
+		t.a.event(t.h, input.Mouse{Kind: input.MouseDown, Button: input.ButtonLeft, X: start.X, Y: start.Y})
+		t.a.event(t.h, input.Mouse{Kind: input.MouseDrag, Button: input.ButtonLeft, X: start.X + 8, Y: start.Y + 8})
+		to, err := t.find(L.Get(3))
+		if err != nil {
+			t.a.event(t.h, input.Mouse{Kind: input.MouseUp, Button: input.ButtonLeft, X: start.X, Y: start.Y})
+			L.RaiseError("drag: %s", err)
+		}
+		end := image.Pt(int(to.X0+to.X1)/2, int(to.Y0+to.Y1)/2)
+		switch L.OptString(4, "") {
+		case "top":
+			end.Y = int(to.Y0) + 2
+		case "bottom":
+			end.Y = int(to.Y1) - 2
+		case "left":
+			end.X = int(to.X0) + 2
+		case "right":
+			end.X = int(to.X1) - 2
+		}
+		t.a.event(t.h, input.Mouse{Kind: input.MouseDrag, Button: input.ButtonLeft, X: end.X, Y: end.Y})
+		t.a.event(t.h, input.Mouse{Kind: input.MouseUp, Button: input.ButtonLeft, X: end.X, Y: end.Y})
+		after(L, t)
+		return 0
+	})
+	method("drop_files", func(L *lua.LState) int { // as a terminal gives them: their paths, pasted; (paths, onto)
+		t := check(L)
+		var quoted []string
+		lt := L.CheckTable(2)
+		for i := 1; i <= lt.MaxN(); i++ {
+			p := lua.LVAsString(lt.RawGetInt(i))
+			if !filepath.IsAbs(p) {
+				p, _ = filepath.Abs(filepath.Join(dir, p))
+			}
+			quoted = append(quoted, "'"+strings.ReplaceAll(p, "'", `'\''`)+"'")
+		}
+		if L.GetTop() >= 3 {
+			r, err := t.find(L.Get(3))
+			if err != nil {
+				L.RaiseError("drop_files: %s", err)
+			}
+			t.a.event(t.h, input.Mouse{Kind: input.MouseMoved, X: int(r.X0+r.X1) / 2, Y: int(r.Y0+r.Y1) / 2})
+		}
+		t.a.event(t.h, input.Paste{Text: strings.Join(quoted, " ")})
+		after(L, t)
+		return 0
+	})
 	method("type", func(L *lua.LState) int {
 		t := check(L)
 		for _, r := range L.CheckString(2) {

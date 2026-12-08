@@ -83,6 +83,8 @@ type App struct {
 	lastDraw           map[string]float64
 	terms              map[string]*termSource // terminal nodes' sources
 	menuKeys           map[string]func()      // shown menus' items' keys, this render
+	onFiles            *lua.LFunction         // ui.run's: files dropped on the pane
+	dropped            []string               // files dropped: readable, as if named on the command line
 	canvasMT, spriteMT *lua.LTable
 	frameSoon          bool
 	toasts             []*toast
@@ -261,6 +263,7 @@ func (a *App) module(L *lua.LState) int {
 		case *lua.LTable:
 			a.render, _ = v.RawGetString("render").(*lua.LFunction)
 			a.onKey, _ = v.RawGetString("on_key").(*lua.LFunction)
+			a.onFiles, _ = v.RawGetString("on_files").(*lua.LFunction)
 			if c := v.RawGetString("commands"); c != lua.LNil {
 				a.commands = c
 			}
@@ -559,6 +562,9 @@ func (a *App) event(h Host, ev input.Event) {
 			f("paste", e.Text)
 			return
 		}
+		if a.errMsg == "" && a.perms.state != permAsking && a.dropFiles(e.Text) {
+			return
+		}
 		dirty, call := a.tree.Paste(e.Text)
 		for _, r := range dirty {
 			h.Invalidate(r)
@@ -586,6 +592,13 @@ func (a *App) event(h Host, ev input.Event) {
 				}
 				return
 			}
+		}
+		if name == "esc" && a.tree.Dragging() {
+			dirty, _ := a.tree.CancelDrag()
+			for _, r := range dirty {
+				h.Invalidate(r)
+			}
+			return
 		}
 		if name == "ctrl+q" {
 			h.Quit()

@@ -36,7 +36,7 @@ func (a *App) mayRead(path string) bool {
 	if r, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = r
 	}
-	for _, arg := range a.opts.Args {
+	for _, arg := range append(append([]string{}, a.opts.Args...), a.dropped...) {
 		root, err := filepath.Abs(expandHome(arg))
 		if err != nil {
 			continue

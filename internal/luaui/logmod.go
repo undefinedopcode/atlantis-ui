@@ -68,7 +68,7 @@ func (a *App) may(path string) bool {
 	if err != nil {
 		return false
 	}
-	for _, arg := range a.opts.Args {
+	for _, arg := range append(append([]string{}, a.opts.Args...), a.dropped...) {
 		if x, err := filepath.Abs(arg); err == nil && x == abs {
 			return true
 		}
