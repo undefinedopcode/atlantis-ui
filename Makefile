@@ -6,12 +6,13 @@
 #   make uninstall
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 .PHONY: all build test install uninstall
 all: build
 
 build:
-	go build -o bin/ ./cmd/...
+	go build -ldflags "-X main.version=$(VERSION)" -o bin/ ./cmd/...
 
 test:
 	go test -race ./...

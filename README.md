@@ -15,6 +15,17 @@ ui.run{render = function()
 end}
 ```
 
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```sh
+brew tap undefinedopcode/atlantis-ui
+brew trust --formula undefinedopcode/atlantis-ui/atlantis-ui
+brew install atlantis-ui          # atlui; the examples in $(brew --prefix)/share/atlantis-ui
+```
+
+Or with Go, `go install github.com/undefinedopcode/atlantis-ui/cmd/atlui@latest`,
+or from a clone:
+
 ```sh
 make                  # bin/atlui
 make install          # ~/.local/bin/atlui (PREFIX=... for elsewhere)
@@ -320,3 +331,7 @@ rule whose `command` also has the file (such as
 `rex.match.under('/var/log')` after the script's).
 
 See [DESIGN.md](DESIGN.md).
+
+## License
+
+MIT: see [LICENSE](LICENSE).

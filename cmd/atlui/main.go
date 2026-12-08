@@ -5,6 +5,7 @@
 //	atlui new NAME [--kind app|dashboard|tool]   start a script
 //	atlui --png out.png app.lua      paint a 120×40 pane and quit
 //	  (--png-size 80x24 for another)
+//	atlui --version
 package main
 
 import (
@@ -13,13 +14,32 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"runtime/debug"
 
 	"github.com/undefinedopcode/atlantis-ui/internal/host"
 	"github.com/undefinedopcode/atlantis-ui/internal/luaui"
 	"github.com/undefinedopcode/atlantis-ui/internal/surface"
 )
 
+// version is set by the build (-ldflags "-X main.version=v0.1.0"); else
+// it's the module's, when go install fetched one.
+var version = ""
+
+func versionString() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return bi.Main.Version
+	}
+	return "dev"
+}
+
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
+		fmt.Println("atlui", versionString())
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "new" {
 		if err := newScript(os.Args[2:], os.Stdout); err != nil {
 			fail(err)
@@ -36,6 +56,7 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua [args...]")
 		fmt.Fprintln(os.Stderr, "       atlui new NAME [--kind app|dashboard|tool]")
+		fmt.Fprintln(os.Stderr, "       atlui --version")
 		flag.PrintDefaults()
 	}
 	args, err := parseArgs(flag.CommandLine, os.Args[1:])
