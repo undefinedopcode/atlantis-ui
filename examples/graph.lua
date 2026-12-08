@@ -1,29 +1,31 @@
 -- Graphs: a service map (flowing right), a CI pipeline (flowing down), a
 -- network laid out by force, and, given a Go module's folder, its
--- packages' imports.
+-- packages' imports. Each has groups of nodes, framed.
 --
 --   atlui examples/graph.lua
 --   atlui examples/graph.lua ~/projects/atlantis-graphics
 --
 -- Drag the background to pan, the wheel zooms, double click (or 0) fits;
 -- drag a node to move it. Point at a node to light its neighbours; click
--- one for its details.
+-- one for its details. Click a group's label to collapse it into one
+-- node; click that node to expand it again.
 local ui = require("ui")
 local fs = require("fs")
 
 local services = {
   nodes = {
-    {"web", detail = "nginx", kind = "info", shape = "pill"},
-    {"api", detail = "go · 6 pods", kind = "success"},
-    {"auth", detail = "go · 2 pods", kind = "success"},
-    {"search", detail = "elasticsearch", kind = "error"},
-    {"worker", detail = "go · 4 pods", kind = "success"},
-    {"billing", detail = "deploying v3", kind = "warning"},
-    {"postgres", detail = "primary", shape = "pill"},
-    {"redis", detail = "cache", shape = "pill"},
-    {"queue", detail = "nats", shape = "pill"},
+    {"web", group = "edge", detail = "nginx", kind = "info", shape = "pill"},
+    {"api", group = "core", detail = "go · 6 pods", kind = "success"},
+    {"auth", group = "core", detail = "go · 2 pods", kind = "success"},
+    {"search", group = "core", detail = "elasticsearch", kind = "error"},
+    {"worker", group = "core", detail = "go · 4 pods", kind = "success"},
+    {"billing", group = "core", detail = "deploying v3", kind = "warning"},
+    {"postgres", group = "data", detail = "primary", shape = "pill"},
+    {"redis", group = "data", detail = "cache", shape = "pill"},
+    {"queue", group = "data", detail = "nats", shape = "pill"},
     {"stripe", detail = "external", color = "magenta"},
   },
+  groups = {{"Edge", id = "edge", kind = "info"}, {"Services", id = "core"}, {"Data", id = "data", color = "blue"}},
   edges = {
     {"web", "api", label = "https"}, {"api", "auth", label = "grpc"},
     {"api", "search", kind = "error", label = "timeouts"}, {"api", "postgres"},
@@ -37,11 +39,12 @@ local services = {
 local pipeline = {
   nodes = {
     {"checkout", kind = "success", detail = "4s"}, {"deps", kind = "success", detail = "1m 12s"},
-    {"lint", kind = "success", detail = "38s"}, {"vet", kind = "success", detail = "21s"},
-    {"unit", kind = "success", detail = "3m 02s"}, {"race", kind = "warning", detail = "flaky: retried"},
-    {"build linux", kind = "success", detail = "1m 40s"}, {"build mac", kind = "success", detail = "2m 05s"},
+    {"lint", group = "check", kind = "success", detail = "38s"}, {"vet", group = "check", kind = "success", detail = "21s"},
+    {"unit", group = "test", kind = "success", detail = "3m 02s"}, {"race", group = "test", kind = "warning", detail = "flaky: retried"},
+    {"build linux", group = "build", kind = "success", detail = "1m 40s"}, {"build mac", group = "build", kind = "success", detail = "2m 05s"},
     {"e2e", kind = "error", detail = "2 failed"}, {"publish", detail = "skipped"},
   },
+  groups = {{"Checks", id = "check"}, {"Tests", id = "test", kind = "warning"}, {"Builds", id = "build"}},
   edges = {
     {"checkout", "deps"}, {"deps", "lint"}, {"deps", "vet"}, {"deps", "unit"},
     {"unit", "race"}, {"lint", "build linux"}, {"vet", "build linux"},
@@ -52,14 +55,15 @@ local pipeline = {
 }
 
 -- A made-up network: hosts in three racks, plus a few links between.
-local network = {nodes = {}, edges = {}}
+local network = {nodes = {}, edges = {}, groups = {}}
 for r = 1, 3 do
   local sw = "switch " .. r
-  network.nodes[#network.nodes + 1] = {sw, kind = "info", shape = "pill"}
+  network.groups[r] = {"Rack " .. r, id = "rack" .. r}
+  network.nodes[#network.nodes + 1] = {sw, group = "rack" .. r, kind = "info", shape = "pill"}
   if r > 1 then network.edges[#network.edges + 1] = {"switch " .. (r - 1), sw, label = "40G"} end
   for h = 1, 5 do
     local host = string.format("host-%d%d", r, h)
-    network.nodes[#network.nodes + 1] = {host, shape = "circle", kind = (r == 2 and h == 3) and "error" or nil}
+    network.nodes[#network.nodes + 1] = {host, group = "rack" .. r, shape = "circle", kind = (r == 2 and h == 3) and "error" or nil}
     network.edges[#network.edges + 1] = {sw, host}
   end
 end
@@ -91,7 +95,7 @@ local function goImports()
     if files > 0 then
       local name = dir == root and "." or dir:sub(#root + 2)
       g.nodes[#g.nodes + 1] = {name, detail = files .. (files == 1 and " file" or " files"),
-        kind = name:match("^cmd") and "info" or nil}
+        kind = name:match("^cmd") and "info" or nil, group = name:match("^([^/]+)/")}
       for imp in pairs(imports) do g.edges[#g.edges + 1] = {name, imp} end
     end
   end
@@ -106,9 +110,39 @@ local tabs = {"Services", "Pipeline", "Network"}
 if packages then tabs[#tabs + 1] = "Packages" end
 local tab = 1
 local selected = {}
+local collapsed = {} -- by tab, then group id
+
+-- g's groups, collapsed as the user left them.
+local function groups(g)
+  local out = {}
+  for i, gr in ipairs(g.groups or {}) do
+    out[i] = {gr[1], id = gr.id, kind = gr.kind, color = gr.color,
+      collapsed = collapsed[tab] and collapsed[tab][gr.id] or nil}
+  end
+  return out
+end
+local function toggle(id)
+  collapsed[tab] = collapsed[tab] or {}
+  collapsed[tab][id] = not collapsed[tab][id] or nil
+  -- named but not declared (the packages' folders): declare it
+  local g = ({services, pipeline, network, packages})[tab]
+  g.groups = g.groups or {}
+  for _, gr in ipairs(g.groups) do if gr.id == id then return end end
+  g.groups[#g.groups + 1] = {id, id = id}
+end
 
 local function info(g, id)
   if not id then return ui.label{"Click a node.", style = "dim"} end
+  if collapsed[tab] and collapsed[tab][id] then
+    local members = {}
+    for _, n in ipairs(g.nodes) do if n.group == id then members[#members + 1] = n.id or n[1] end end
+    return ui.column{gap = 12,
+      ui.label{id, size = 20, style = "bold"},
+      ui.label{#members .. " nodes, collapsed", style = "dim"},
+      ui.label{table.concat(members, ", ")},
+      ui.button{"Expand", id = "expand", primary = true, on_click = function() toggle(id); selected[tab] = nil end},
+    }
+  end
   local node
   for _, n in ipairs(g.nodes) do if (n.id or n[1]) == id then node = n end end
   local ins, outs = {}, {}
@@ -146,7 +180,8 @@ ui.run{
       },
       ui.tabs{id = "tabs", items = tabs, selected = tab, on_select = function(i) tab = i end},
       ui.row{gap = 14, grow = 1,
-        ui.graph{id = "graph" .. tab, nodes = g.nodes, edges = g.edges, layout = opts.layout, flow = opts.flow, directed = opts.directed,
+        ui.graph{id = "graph" .. tab, nodes = g.nodes, edges = g.edges, groups = groups(g), on_group = toggle,
+          layout = opts.layout, flow = opts.flow, directed = opts.directed,
           grow = 1, height = "100%", selected = selected[tab],
           on_pick = function(id) selected[tab] = id end},
         ui.card{width = 240, info(g, selected[tab])},

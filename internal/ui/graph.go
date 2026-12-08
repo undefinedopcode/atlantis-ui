@@ -27,6 +27,8 @@ type GraphNode struct {
 	Kind              string // info, success, warning, error: its colour
 	Color             *color.RGBA
 	Shape             string // box (the default), pill or circle
+	Group             string // the id of a group it's framed with
+	stack             bool   // a collapsed group's: drawn as a stack
 }
 
 // GraphEdge is an edge, from one node's id to another's.
@@ -46,6 +48,11 @@ type Graph struct {
 	Undirected bool
 	// OnActivate is given a node's id for Enter on the selected node.
 	OnActivate func(id string)
+	// Groups label and colour the groups nodes name, and collapse them.
+	Groups []GraphGroup
+	// OnGroup is given a group's id for a press on its label (to collapse
+	// it, say); a collapsed group's node is picked by the group's id.
+	OnGroup func(id string)
 }
 
 // gnode is a node laid out, in world units (a zoom of 1); dummies are a
@@ -54,6 +61,8 @@ type gnode struct {
 	x, y, w, h float32
 	dummy      bool
 	n          *GraphNode
+	grp        int // its group, from 1 (0: none)
+	layer      int // a layered graph's
 }
 
 // gedge is an edge laid out: its ends, and the bends between.
@@ -75,6 +84,9 @@ type graphState struct {
 	fit        bool    // following the box: fitted to it
 	hover      int
 	lastClick  time.Time
+	groups     []GraphGroup
+	frames     []groupFrame
+	cuts       []float32 // a layered graph's: where each layer ends, along the flow
 }
 
 type graphDrag struct {
@@ -85,13 +97,17 @@ type graphDrag struct {
 	startY     float32
 	moved      bool
 	pick, step func()
+	group      string // a press on its label
 }
 
 func (g *Graph) sig() uint64 {
 	h := fnv.New64a()
 	fmt.Fprint(h, g.Layout, g.Flow, g.Undirected, len(g.Nodes), len(g.Edges))
 	for _, n := range g.Nodes {
-		fmt.Fprint(h, "\x00", n.ID, "\x01", n.Label, "\x01", n.Detail, "\x01", n.Shape)
+		fmt.Fprint(h, "\x00", n.ID, "\x01", n.Label, "\x01", n.Detail, "\x01", n.Shape, "\x01", n.Group)
+	}
+	for _, gr := range g.Groups {
+		fmt.Fprint(h, "\x02", gr.ID, "\x01", gr.Label, "\x01", gr.Collapsed)
 	}
 	for _, e := range g.Edges {
 		fmt.Fprint(h, "\x00", e.From, "\x01", e.To, "\x01", e.Label)
@@ -108,6 +124,13 @@ func (g *Graph) look() string {
 			s += fmt.Sprint(*n.Color)
 		}
 	}
+	for _, gr := range g.Groups {
+		s += gr.Kind
+		if gr.Color != nil {
+			s += fmt.Sprint(*gr.Color)
+		}
+	}
+	s += fmt.Sprint(g.OnGroup != nil)
 	for _, e := range g.Edges {
 		s += e.Kind + fmt.Sprint(e.Dashed)
 		if e.Color != nil {
@@ -133,7 +156,7 @@ func (t *Tree) graphBox(b *box, n *Node, s *layout.Style, size float32) {
 	sig := g.sig()
 	if st == nil || st.sig != sig {
 		old := st
-		st = t.layoutGraph(g, size)
+		st = t.layoutGraph(g.effective(), size)
 		st.sig = sig
 		st.fit = old == nil || old.fit
 		if old != nil && !old.fit {
@@ -176,6 +199,7 @@ func (t *Tree) layoutGraph(g *Graph, size float32) *graphState {
 		st.nodes = append(st.nodes, gnode{w: w, h: h, n: n})
 	}
 	real := len(st.nodes)
+	st.setGroups(g)
 	st.nbrs = make([][]int, real)
 	for i := range g.Edges {
 		e := &g.Edges[i]
@@ -195,17 +219,32 @@ func (t *Tree) layoutGraph(g *Graph, size float32) *graphState {
 	} else {
 		layeredLayout(st, g.Flow == "down", size)
 	}
+	if len(st.nodes) == 0 {
+		st.cuts = nil
+	}
 	// The world from (0, 0).
 	if len(st.nodes) > 0 {
 		x0, y0 := float32(math.MaxFloat32), float32(math.MaxFloat32)
 		var x1, y1 float32 = -math.MaxFloat32, -math.MaxFloat32
+		gp := size * 0.7 // a frame's padding, and its label's room (paintGroups)
 		for _, n := range st.nodes {
-			x0, y0 = min(x0, n.x), min(y0, n.y)
-			x1, y1 = max(x1, n.x+n.w), max(y1, n.y+n.h)
+			l, tp, r, bt := n.x, n.y, n.x+n.w, n.y+n.h
+			if n.grp > 0 && !n.dummy {
+				l, tp, r, bt = l-gp, tp-gp-groupLabelH(size), r+gp, bt+gp
+			}
+			x0, y0 = min(x0, l), min(y0, tp)
+			x1, y1 = max(x1, r), max(y1, bt)
 		}
 		for i := range st.nodes {
 			st.nodes[i].x -= x0
 			st.nodes[i].y -= y0
+		}
+		for i := range st.cuts {
+			if g.Flow == "down" {
+				st.cuts[i] -= y0
+			} else {
+				st.cuts[i] -= x0
+			}
 		}
 		st.bw, st.bh = x1-x0, y1-y0
 	}
@@ -315,7 +354,11 @@ func layeredLayout(st *graphState, down bool, size float32) {
 		var via []int
 		for l := layer[ar.a] + 1; l < layer[ar.b]; l++ {
 			d := len(st.nodes)
-			st.nodes = append(st.nodes, gnode{dummy: true})
+			grp := 0
+			if g := st.nodes[ar.a].grp; g > 0 && g == st.nodes[ar.b].grp {
+				grp = g
+			}
+			st.nodes = append(st.nodes, gnode{dummy: true, grp: grp})
 			layer = append(layer, l)
 			layers[l] = append(layers[l], d)
 			link(prev, d)
@@ -343,6 +386,18 @@ func layeredLayout(st *graphState, down bool, size float32) {
 	for l := range layers {
 		setPos(l)
 	}
+	grouped := len(st.groups) > 0
+	regroupAll := func() {
+		if !grouped {
+			return
+		}
+		gk := groupKeys(st.nodes, pos, len(st.groups))
+		for l := range layers {
+			regroup(layers[l], st.nodes, pos, gk)
+			setPos(l)
+		}
+	}
+	regroupAll()
 	bary := func(v int, nb []int) float64 {
 		if len(nb) == 0 {
 			return pos[v]
@@ -363,6 +418,7 @@ func layeredLayout(st *graphState, down bool, size float32) {
 				sort.SliceStable(layers[l], func(i, j int) bool { return key[layers[l][i]] < key[layers[l][j]] })
 				setPos(l)
 			}
+			regroupAll()
 		} else {
 			for l := nl - 2; l >= 0; l-- {
 				key := map[int]float64{}
@@ -372,6 +428,7 @@ func layeredLayout(st *graphState, down bool, size float32) {
 				sort.SliceStable(layers[l], func(i, j int) bool { return key[layers[l][i]] < key[layers[l][j]] })
 				setPos(l)
 			}
+			regroupAll()
 		}
 	}
 	// Along the flow: each layer as deep as its deepest node.
@@ -395,7 +452,17 @@ func layeredLayout(st *graphState, down bool, size float32) {
 	if down {
 		gapL, gapC = size*3.2, size*1.4
 	}
+	// Between groups, room for their frames (and, across a right flow,
+	// a label); along a down flow, for a label before a layer.
+	gapG := size*1.6 + 0.2*size
+	if !down {
+		gapG += groupLabelH(size)
+	}
+	if grouped && down {
+		gapL += groupLabelH(size)
+	}
 	flow := make([]float32, nl)
+	deeps := make([]float32, nl)
 	at := float32(0)
 	for l := range layers {
 		deep := float32(0)
@@ -403,6 +470,7 @@ func layeredLayout(st *graphState, down bool, size float32) {
 			deep = max(deep, along(v))
 		}
 		flow[l] = at + deep/2 // the layer's middle
+		deeps[l] = deep
 		at += deep + gapL
 	}
 	// Across: centres, packed, then pulled toward their neighbours.
@@ -411,6 +479,12 @@ func layeredLayout(st *graphState, down bool, size float32) {
 		g := gapC
 		if st.nodes[a].dummy || st.nodes[b].dummy {
 			g = gapC * 0.5
+		}
+		if ga, gb := st.nodes[a].grp, st.nodes[b].grp; ga != gb {
+			g += gapG
+			if ga == 0 || gb == 0 { // one side has no frame
+				g -= gapG / 2
+			}
 		}
 		return (across(a)+across(b))/2 + g
 	}
@@ -484,9 +558,16 @@ func layeredLayout(st *graphState, down bool, size float32) {
 			place(L, want)
 		}
 	}
+	st.cuts = make([]float32, nl)
+	for l := range flow {
+		if l+1 < nl {
+			st.cuts[l] = (flow[l] + deeps[l]/2 + flow[l+1] - deeps[l+1]/2) / 2
+		}
+	}
 	for v := range st.nodes {
 		nd := &st.nodes[v]
 		l := layer[v]
+		nd.layer = l
 		if down {
 			nd.x, nd.y = c[v]-nd.w/2, flow[l]-nd.h/2
 		} else {
@@ -539,6 +620,21 @@ func forceLayout(st *graphState, size float32) {
 			dy[a] -= ey * f
 			dx[b] += ex * f
 			dy[b] += ey * f
+		}
+		if len(st.groups) > 0 { // members pulled toward their group's middle
+			gx, gy, gn := make([]float64, len(st.groups)+1), make([]float64, len(st.groups)+1), make([]float64, len(st.groups)+1)
+			for i := range px {
+				g := st.nodes[i].grp
+				gx[g] += px[i]
+				gy[g] += py[i]
+				gn[g]++
+			}
+			for i := range px {
+				if g := st.nodes[i].grp; g > 0 {
+					dx[i] += (gx[g]/gn[g] - px[i]) * 0.6
+					dy[i] += (gy[g]/gn[g] - py[i]) * 0.6
+				}
+			}
 		}
 		for i := range px {
 			dx[i] -= px[i] * 0.02 // a little pull to the middle
@@ -780,6 +876,10 @@ func (t *Tree) paintGraph(dst *image.RGBA, b *box) {
 			paint.Fill(dst, image.Rect(int(x), int(y), int(x)+1, int(y)+1), dot)
 		}
 	}
+	down, force := g.Flow == "down", g.Layout == "force"
+	if len(st.groups) > 0 {
+		t.paintGroups(dst, b, st, size, down, force, g.OnGroup != nil)
+	}
 	lit := map[int]bool{}
 	if st.hover >= 0 {
 		lit[st.hover] = true
@@ -793,7 +893,6 @@ func (t *Tree) paintGraph(dst *image.RGBA, b *box) {
 			selected = i
 		}
 	}
-	down, force := g.Flow == "down", g.Layout == "force"
 	small := t.graphFace(t.Regular, size*0.8*st.zoom)
 	type label struct {
 		at paint.Point
@@ -914,6 +1013,13 @@ func (t *Tree) paintGraph(dst *image.RGBA, b *box) {
 			paint.Box{Radius: rad + 4, Border: mix(th.BG, th.Accent, 0.45), BorderW: 3}.Draw(dst, r.Inset(-4))
 			border = th.Accent
 		}
+		if n.stack { // a collapsed group: cards behind it
+			o := 4 * min(st.zoom, 1.5)
+			for k := float32(2); k >= 1; k-- {
+				behind := paint.Rect{X0: r.X0 + o*k, Y0: r.Y0 - o*k, X1: r.X1 + o*k, Y1: r.Y1 - o*k}
+				paint.Box{Radius: rad, Fill: mix(th.BG, fill, 0.8), Border: mix(th.BG, border, 0.6), BorderW: 1}.Draw(dst, behind)
+			}
+		}
 		paint.Box{Radius: rad, Fill: fill, Border: border, BorderW: max(1, 1.5*min(st.zoom, 1.2))}.Draw(dst, r)
 		pad := size * 0.8 * st.zoom
 		if n.Shape == "pill" {
@@ -1004,6 +1110,9 @@ func (t *Tree) graphZoom(b *box, f float32, p paint.Point) []image.Rectangle {
 func (t *Tree) graphPress(b *box, p image.Point) {
 	st := t.graphView(b)
 	d := &graphDrag{key: b.key, node: st.nodeAt(b, p), from: p, startX: st.panX, startY: st.panY}
+	if d.node < 0 && b.n.Graph.OnGroup != nil {
+		d.group = st.groupAt(p)
+	}
 	if d.node >= 0 {
 		d.startX, d.startY = st.nodes[d.node].x, st.nodes[d.node].y
 		id := st.nodes[d.node].n.ID
@@ -1054,6 +1163,10 @@ func (t *Tree) graphRelease() ([]image.Rectangle, func()) {
 	st := t.graphs[d.key]
 	if d.node >= 0 {
 		return nil, d.pick
+	}
+	if d.group != "" {
+		f, id := b.n.Graph.OnGroup, d.group
+		return nil, func() { f(id) }
 	}
 	now := time.Now()
 	if now.Sub(st.lastClick) < 400*time.Millisecond {

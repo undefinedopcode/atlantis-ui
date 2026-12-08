@@ -254,7 +254,7 @@ func (a *App) prop(p *ui.Props, k string, v lua.LValue) (err error) {
 	case "type", "id", "text", "on_click", "on_change", "on_submit", "on_select", "on_activate", "on_sort", "children",
 		"source", "filter", "highlight", "numbers", "marks", "items", "values", "min", "max", "on_expand",
 		"series", "labels", "stacked", "unit", "kind", "center", "language", "first", "name", "on_link",
-		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "layout", "flow", "directed", "on_close", "on_resize", "step":
+		"row_labels", "column_labels", "time", "on_pick", "delta", "good", "nodes", "edges", "groups", "on_group", "layout", "flow", "directed", "on_close", "on_resize", "step":
 	case "width":
 		p.Width, err = dimension(v)
 	case "height":
@@ -891,6 +891,7 @@ func (a *App) graphNode(n *ui.Node, t *lua.LTable, where string) error {
 					gn.Label = s
 				}
 				gn.ID, gn.Detail, gn.Kind, gn.Shape = str(v, "id"), str(v, "detail"), str(v, "kind"), str(v, "shape")
+				gn.Group = str(v, "group")
 				switch gn.Shape {
 				case "", "box", "pill", "circle":
 				default:
@@ -941,6 +942,33 @@ func (a *App) graphNode(n *ui.Node, t *lua.LTable, where string) error {
 			}
 			g.Edges = append(g.Edges, e)
 		}
+	}
+	if list, ok := t.RawGetString("groups").(*lua.LTable); ok {
+		for i := 1; i <= list.MaxN(); i++ {
+			v, ok := list.RawGetInt(i).(*lua.LTable)
+			if !ok {
+				return fmt.Errorf("%s: groups are {\"label\", id = ..., kind = ..., collapsed = ...}", where)
+			}
+			gr := ui.GraphGroup{Label: lua.LVAsString(v.RawGetInt(1)), ID: str(v, "id"), Kind: str(v, "kind"),
+				Collapsed: lua.LVAsBool(v.RawGetString("collapsed"))}
+			if gr.ID == "" {
+				gr.ID = gr.Label
+			}
+			if gr.ID == "" {
+				return fmt.Errorf("%s: group %d wants a label or an id", where, i)
+			}
+			if c := v.RawGetString("color"); c != lua.LNil {
+				col, err := a.color(c)
+				if err != nil {
+					return fmt.Errorf("%s: group %d: %w", where, i, err)
+				}
+				gr.Color = col
+			}
+			g.Groups = append(g.Groups, gr)
+		}
+	}
+	if f, ok := t.RawGetString("on_group").(*lua.LFunction); ok {
+		g.OnGroup = func(id string) { a.call(f, 0, lua.LString(id)); a.rerender() }
 	}
 	n.Graph = g
 	n.OnActivate = nil // not a list's

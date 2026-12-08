@@ -117,7 +117,13 @@ are puddle's, in pixels. Nodes:
   dashed = true}, ...}` (nodes only an edge names are added).
   `layout = "layered"` (the default: layers flowing `flow = "right"` or
   `"down"`, crossings kept few, edges curving) or `"force"`;
-  `directed = false` drops the arrows. Drag the background or use the
+  `directed = false` drops the arrows. A node's `group = id` frames it
+  with the others of that group, labelled from `groups = {{"label", id =
+  ..., kind = ..., color = ..., collapsed = true}, ...}` (a group not
+  listed is labelled with its id): a layered graph keeps each group's
+  nodes side by side in each layer, a forced one pulls them together. A
+  collapsed group is one node (its id, for `on_pick`) with their edges;
+  `on_group(id)` is given a press on a group's label. Drag the background or use the
   arrows to pan, the wheel or `+`/`-` to zoom, double click or `0` to
   fit; nodes can be dragged. The pointer over a node lights it and its
   neighbours; a press gives `on_pick(id)`, `selected = id` rings one,
