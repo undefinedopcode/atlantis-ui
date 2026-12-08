@@ -302,7 +302,7 @@ runs from the script's top. `--unsafe` allows anything without asking.
   lower case. The timeout is 30 s
 
 `require("proc")` reads the machine's processes and totals (Linux's
-`/proc`), as `ps` and `top` do: `proc.list()` (`pid`, `ppid`, `name`,
+`/proc`, or macOS's sysctl and proc_info), as `ps` and `top` do: `proc.list()` (`pid`, `ppid`, `name`,
 `command`, `user`, `state`, `threads`, `memory` in bytes, `cpu` in % of
 one CPU since the last call, `started`), `proc.system()` (`cpus`, `cpu`,
 `memory`, `swap`, `load`, `uptime`), and, with `--unsafe` only,

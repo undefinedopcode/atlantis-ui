@@ -152,7 +152,7 @@ Without `--unsafe` a script is sandboxed; write it to work that way.
   (`l:follow(path)`, as `tail -F`) work under paths given on the command
   line after the script: `atlui app.lua ~/logs` gives `arg[1]`.
 - **JSON**: `require("json")`. **Processes and load**: `require("proc")`
-  (Linux; little on macOS).
+  (Linux and macOS; on macOS other users' command lines show as names).
 - **Never** answer the permission screen for the user, write
   `~/.config/atlui/allowed.json`, or reach for `--unsafe` to get around
   the sandbox: say what the script asks for, and let them choose.

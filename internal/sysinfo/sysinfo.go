@@ -1,5 +1,6 @@
 // Package sysinfo reads the machine's processes and totals, as top does:
-// from /proc, on Linux. CPU use is measured between one reading and the
+// from /proc on Linux, and from sysctl and proc_info on macOS
+// (sysinfo_darwin.go). CPU use is measured between one reading and the
 // next, so a Sampler keeps the last.
 package sysinfo
 
@@ -18,7 +19,7 @@ import (
 )
 
 // ErrUnsupported is a system without /proc.
-var ErrUnsupported = errors.New("process information needs Linux's /proc")
+var ErrUnsupported = errors.New("process information needs Linux or macOS")
 
 // userHZ is the clock ticks a second that /proc counts CPU time in
 // (USER_HZ, 100 on every Linux).
@@ -61,6 +62,10 @@ type Sampler struct {
 	boot     time.Time
 	pageSize uint64
 	now      func() time.Time
+	// macOS: Mach time units in nanoseconds, and when System last read
+	// the tasks' CPU time (cpuBusy, in nanoseconds there).
+	tick    float64
+	sysLast time.Time
 }
 
 func (s *Sampler) root() string {
@@ -95,6 +100,9 @@ func (s *Sampler) init() error {
 func (s *Sampler) Processes() ([]Process, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if native && s.Root == "" {
+		return s.nativeProcesses()
+	}
 	if err := s.init(); err != nil {
 		return nil, err
 	}
@@ -179,6 +187,9 @@ func (s *Sampler) userName(uid uint32) string {
 func (s *Sampler) System() (System, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if native && s.Root == "" {
+		return s.nativeSystem()
+	}
 	if err := s.init(); err != nil {
 		return System{}, err
 	}
