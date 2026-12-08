@@ -72,7 +72,7 @@ type App struct {
 	onKey         *lua.LFunction
 	h             *host.Host
 	geo           surface.Geometry
-	timers        []func() // started when the host is
+	timers        []func()  // started when the host is
 	clock         *simClock // Snapshot's, while it runs timers
 	toasts        []*toast
 	path          string // the script's
