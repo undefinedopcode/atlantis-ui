@@ -114,7 +114,10 @@ pointer.
 - **JSON**: `require("json")`: `decode`, `encode`.
 - **This machine**: `require("proc")`: processes, CPU, memory, load.
 - **The terminal server**: `require("atlantis")`: sessions, terminals,
-  what's on them, sending keys.
+  what's on them, sending keys. To show a terminal itself, live and in
+  colour, there's a node: `ui.terminal{block = "dev", input = true}`
+  (a build, a dev server, a REPL beside your dashboard; with `input`,
+  click it to type into it).
 
 Start background work from a handler or `ui.after(0, ...)`, not from the
 script's top: while the user is still being asked about `exec.allow`,

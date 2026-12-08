@@ -196,7 +196,19 @@ the table is narrower than its width.
   case), `marks = {{"ERROR", "red"}, ...}` (a line's colour, from the
   first text it has), `numbers`, `follow`. A click or drag selects
   lines (shift+Up and shift+Down move the end), which stay selected as
-  lines come and go or the filter changes; ctrl+c copies them, Esc lets go
+  lines come and go or the filter changes; ctrl+c copies them, Esc lets go.
+  `ansi = true` draws the lines' colour escapes (16, 256 and RGB colours;
+  bold, dim, underline, reverse, strike) as programs write them; filters,
+  marks and copies see the text alone
+- `terminal`: another terminal of the pane's server, live, in its
+  colours: `block` (an id, short id or label), `session`, `server`;
+  its scrollback and screen are read every `every` ms (1000; at least
+  100) and shown as an ANSI `log`, so `filter`, `highlight`, `numbers`,
+  `marks` and selection work, and it follows its end unless `follow =
+  false`. `input = true` sends it the keys typed while it has focus
+  (click it; click away to stop), ctrl+c and Tab included (ctrl+q still
+  quits); with it, dragging selects and a click only focuses. Needs the
+  atlantis module (not `--no-atlantis`)
 - `canvas`: the script draws it, in its own pixels from its top left:
   `draw = function(c) ... end` is called with its size once it's laid
   out, and again every frame with `animate = true` (`fps`, 30; at most
@@ -340,7 +352,7 @@ API method, `run{...}` for any subcommand, `sessions()`, `blocks(s)`,
 `capture(b)`, `send(b, text)`, `send_key(b, keys...)`, `here`, and
 `on(type, fn)` for events. Each runs synchronously, or, given a
 callback as its last argument, in the background:
-`atl.sessions(function(list, err) ... end)`. `examples/sessions.lua` is a session browser.
+`atl.sessions(function(list, err) ... end)`. To show a terminal live, use a `ui.terminal` node rather than polling `capture`. `examples/sessions.lua` is a session browser with one.
 
 A UI comes back when the server restarts: atlui reports how to start it
 again (OSC 7577, program resume) as `atlui <script's path>`, by name

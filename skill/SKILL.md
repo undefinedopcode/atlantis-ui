@@ -175,6 +175,13 @@ Without `--unsafe` a script is sandboxed; write it to work that way.
   `call(method, args)` for any API method, `run{...}` for any CLI
   subcommand. Each blocks, or with a callback last runs in the
   background: `atl.sessions(function(list, err) ... end)`.
+- To show another terminal live, in colour, use
+  `ui.terminal{block = "dev", session = s, input = true, grow = 1}`
+  (a log underneath: `filter`, `highlight`, `follow`; `every` ms, 1000)
+  instead of polling `capture`. With `input = true` a click focuses it
+  and keys go to the terminal until a click elsewhere.
+- Colour escapes in other text (`exec` output with `--color=always`):
+  `ui.log{source = lines, ansi = true}`.
 - If an `atlantis` skill is installed, it covers splits, tabs, capture
   and sending keys; use it to place and manage the app's pane.
 - A UI can come back when the server restarts: atlui reports how to
