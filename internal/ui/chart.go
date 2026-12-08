@@ -121,6 +121,8 @@ func (t *Tree) layoutChart(b *box) chartLayout {
 	bottom := box.Y1
 	if len(c.Labels) > 0 {
 		bottom -= f.LineHeight + 4
+	} else {
+		bottom -= f.LineHeight/2 + 2 // the lowest tick's label, centred on the line
 	}
 	ticks := max(int((bottom-top)/(f.LineHeight*2.2)), 1)
 	l.step = niceStep((hi - lo) / float64(ticks))

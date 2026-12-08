@@ -21,7 +21,11 @@ make install          # ~/.local/bin/atlui (PREFIX=... for elsewhere)
 bin/atlui examples/dashboard.lua
 bin/atlui --png shot.png examples/counter.lua   # a frame, without a terminal
 bin/atlui --png shot.png --png-size 60x24 examples/status.lua   # a small pane
+bin/atlui new mytool --kind app     # a script to start from: app, dashboard or tool
 ```
+
+[GUIDE.md](GUIDE.md) walks through building a tool; what follows is the
+reference.
 
 `render` is called again after every handler, timer (`ui.every`,
 `ui.after`) and unhandled key (`on_key`); only what changed is repainted

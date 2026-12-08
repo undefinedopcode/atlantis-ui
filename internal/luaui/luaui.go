@@ -679,3 +679,6 @@ func (a *App) Snapshot(g surface.Geometry) *image.RGBA {
 	a.tree.Paint(img)
 	return img
 }
+
+// Err is the script's error, if it failed after loading ("": none).
+func (a *App) Err() string { return a.errMsg }

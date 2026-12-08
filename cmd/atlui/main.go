@@ -2,6 +2,7 @@
 // graphics.
 //
 //	atlui [--unsafe] [--log FILE] [--no-atlantis] app.lua   (flags may follow it)
+//	atlui new NAME [--kind app|dashboard|tool]   start a script
 //	atlui --png out.png app.lua      paint a 120×40 pane and quit
 //	  (--png-size 80x24 for another)
 package main
@@ -19,6 +20,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "new" {
+		if err := newScript(os.Args[2:], os.Stdout); err != nil {
+			fail(err)
+		}
+		return
+	}
 	unsafe := flag.Bool("unsafe", false, "open io and all of os to the script")
 	logPath := flag.String("log", "", "write the script's print output and errors to this file")
 	theme := flag.String("theme", "terminal", "colours: terminal (the terminal's, where it says) or default")
@@ -28,6 +35,7 @@ func main() {
 	shotSize := flag.String("png-size", "120x40", "--png's pane, in cells: COLSxROWS")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: atlui [--unsafe] [--log FILE] [--png FILE] app.lua [args...]")
+		fmt.Fprintln(os.Stderr, "       atlui new NAME [--kind app|dashboard|tool]")
 		flag.PrintDefaults()
 	}
 	args, err := parseArgs(flag.CommandLine, os.Args[1:])

@@ -33,7 +33,7 @@ local function parseStatus(out)
       branch = line:sub(4)
     else
       local x, y, path = line:sub(1, 1), line:sub(2, 2), line:sub(4)
-      fs[#fs + 1] = {staged = x ~= " " and x ~= "?", code = x ~= " " and x or y, path = path:gsub('^.* %-> ', '')}
+      fs[#fs + 1] = {staged = x ~= " " and x ~= "?", code = x ~= " " and x or y, path = (path:gsub('^.* %-> ', ''))}
     end
   end
   return fs
