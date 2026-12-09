@@ -434,121 +434,196 @@ end
 
 ---------------------------------------------------------------- the pond --
 
--- Every Claude is a fish. Working ones swim (and their subagents, little
--- fry, follow), idle ones drift and bob, one that needs you stops and
--- wriggles with its question over its head, a done one wears a tick, and
--- one in error floats belly-up.
-local fish, tick = {}, 0
-local SPEED = {working = 0.012, idle = 0.0015, running = 0.002, done = 0.004, blocked = 0, error = 0}
+-- Every Claude is a fish in a tank (a canvas). Working ones swim briskly,
+-- blowing bubbles, with their subagents following as fry; idle ones drift
+-- and doze; one that needs you stops and wriggles under a speech bubble
+-- with its question; a done one wears a tick; one in error floats
+-- belly-up to the surface. Click a fish to pick it.
 
-local function swim()
-  tick = tick + 1
+-- Two frames each: the tail flicks. (The aquarium example's fish.)
+local FISH_ART = {
+  {"....####....", "..########.#", ".#o########.", "############", ".##########.", "..########.#", "....####...."},
+  {"....####....", "..########..", ".#o#########", "###########.", ".###########", "..########..", "....####...."},
+}
+local FISH_COLOR = {blocked = "#f2c14e", error = "#e5484d", done = "#7bd389", working = "#5aa9f2",
+  idle = "#5bc0be", running = "#9aa5b1"}
+local sprites = {}
+for st, col in pairs(FISH_COLOR) do
+  sprites[st] = ui.sprite{frames = FISH_ART, palette = {["#"] = col, o = "#101418"}}
+end
+
+-- How each state moves: its cruising speed, and how far it wanders up and down.
+local CRUISE = {working = 85, idle = 14, running = 18, done = 22, blocked = 0, error = 0}
+
+local fish, bubbles = {}, {}
+local W, H = 800, 400 -- the tank's last size
+
+local function step(dt, t)
   for k, c in pairs(claudes) do
     local f = fish[k]
     if not f then
-      f = {x = math.random(), dir = math.random() < 0.5 and -1 or 1, phase = math.random(0, 60)}
+      f = {x = 40 + math.random() * (W - 80), y = 70 + math.random() * math.max(1, H - 170),
+        vx = (math.random() < 0.5 and -1 or 1) * 20, vy = 0, phase = math.random() * 6, fry = {}}
       fish[k] = f
     end
-    f.x = f.x + f.dir * (SPEED[c.state] or 0.002)
-    if f.x > 1 then f.x, f.dir = 1, -1 elseif f.x < 0 then f.x, f.dir = 0, 1 end
+    local cruise = CRUISE[c.state] or 18
+    if c.state == "error" then
+      -- Belly-up, up to the surface.
+      f.vx = f.vx * (1 - 2 * dt)
+      f.vy = (48 - f.y) * 0.8
+    elseif cruise == 0 then
+      f.vx, f.vy = f.vx * (1 - 3 * dt), f.vy * (1 - 3 * dt)
+    else
+      local dir = f.vx < 0 and -1 or 1
+      f.vx = f.vx + (dir * cruise - f.vx) * dt
+      f.vy = f.vy * (1 - dt) + math.sin(f.phase * 0.7) * cruise * 0.15 * dt
+    end
+    f.phase = f.phase + dt * (c.state == "working" and 4 or c.state == "blocked" and 9 or 1.5)
+    f.x, f.y = f.x + f.vx * dt, f.y + f.vy * dt
+    if f.x < 40 and f.vx < 0 or f.x > W - 40 and f.vx > 0 then f.vx = -f.vx end
+    if f.y < 60 and f.vy < 0 and c.state ~= "error" or f.y > H - 80 and f.vy > 0 then f.vy = -f.vy end
+    f.x = math.max(20, math.min(W - 20, f.x))
+    f.y = math.max(36, math.min(H - 60, f.y))
+
+    -- Fry: each chases the one in front, a little behind it.
+    local want = math.min(c.agents or 0, 8)
+    while #f.fry < want do f.fry[#f.fry + 1] = {x = f.x, y = f.y} end
+    while #f.fry > want do f.fry[#f.fry] = nil end
+    local lead = f
+    for i, y in ipairs(f.fry) do
+      local back = lead.vx and (lead.vx < 0 and 1 or -1) or (y.x < lead.x and -1 or 1)
+      local tx, ty = lead.x + back * (i == 1 and 30 or 16), lead.y + math.sin(t * 3 + i) * 5
+      y.vx = (tx - y.x) * 3
+      y.x, y.y = y.x + y.vx * dt, y.y + (ty - y.y) * 3 * dt
+      lead = y
+    end
+
+    if c.state == "working" and math.random() < dt * 2.5 then
+      bubbles[#bubbles + 1] = {x = f.x + (f.vx < 0 and -20 or 20), y = f.y - 4, r = 1.5 + math.random() * 2.5}
+    end
   end
   for k in pairs(fish) do if not claudes[k] then fish[k] = nil end end
-end
-
--- One fish facing dir, scale s; its tail beats while it swims.
-local function fishNode(color, dir, s, beat, bellyUp)
-  local bw, bh = math.floor(40 * s), math.floor(24 * s)
-  local eye = math.max(3, math.floor(6 * s))
-  local body = ui.box{width = bw, height = bh, radius = bh / 2, bg = color,
-    padding = {bellyUp and bh - eye - math.floor(5 * s) or math.floor(5 * s), 0, 0,
-      dir > 0 and bw - eye - math.floor(9 * s) or math.floor(9 * s)},
-    ui.box{width = eye, height = eye, radius = eye / 2, bg = "bg"}}
-  local tail = ui.box{width = math.floor(12 * s), height = math.floor((beat and 10 or 18) * s),
-    radius = math.floor(3 * s), bg = color}
-  if dir > 0 then return ui.row{align = "center", tail, body} end
-  return ui.row{align = "center", body, tail}
-end
-
-local FISH_W = 52
-local function lane(k, c, width)
-  local f = fish[k] or {x = 0.5, dir = 1, phase = 0}
-  local color = TINT[c.state] == "dim" and "cyan" or TINT[c.state]
-  local fry = math.min(c.agents or 0, 5)
-  local room = math.max(0, width - FISH_W - fry * 26 - 24)
-  local x = math.floor(f.x * room)
-  local t = tick + f.phase
-  local bob = ({
-    working = 2 + math.floor(1.5 * math.sin(t / 3)),
-    blocked = 4 + math.floor(4 * math.sin(t * 1.3)),
-    error = 0,
-  })[c.state] or 4 + math.floor(3 * math.sin(t / 7))
-  local beat = (c.state == "working" and t % 4 < 2) or (c.state == "blocked" and t % 2 == 0)
-
-  local school = {}
-  if f.dir > 0 then
-    for i = 1, fry do school[#school + 1] = fishNode(color, f.dir, 0.4, (t + i) % 4 < 2) end
-    school[#school + 1] = fishNode(color, f.dir, 1, beat, c.state == "error")
-  else
-    school[#school + 1] = fishNode(color, f.dir, 1, beat, c.state == "error")
-    for i = 1, fry do school[#school + 1] = fishNode(color, f.dir, 0.4, (t + i) % 4 < 2) end
+  if math.random() < dt * 1.5 then
+    bubbles[#bubbles + 1] = {x = 30 + math.random() * (W - 60), y = H - 40, r = 1.5 + math.random() * 3}
   end
-
-  -- Over its head: a question, a tick, or bubbles.
-  local above
-  if c.state == "blocked" then
-    above = ui.badge{c.msg ~= "" and c.msg or "needs you", kind = "warning", dot = true}
-  elseif c.state == "done" then
-    above = ui.badge{"✓ done", kind = "success"}
-  elseif c.state == "working" then
-    local b = ({"°", "° o", "o  °", "  O", "°", ""})[t % 6 + 1]
-    above = ui.label{b, style = "dim", size = 12,
-      padding = {0, 0, 0, f.dir > 0 and FISH_W + fry * 26 - 6 or 0}}
-  else
-    above = ui.label{c.state == "idle" and (t % 40 < 20 and "z" or "zz") or "", style = "dim", size = 11,
-      padding = {0, 0, 0, f.dir > 0 and FISH_W or 0}}
+  local up = {}
+  for _, b in ipairs(bubbles) do
+    b.y = b.y - (30 + b.r * 10) * dt
+    b.x = b.x + math.sin(b.y / 18) * 0.4
+    if b.y > 28 then up[#up + 1] = b end
   end
-
-  return ui.column{id = "lane-" .. k, gap = 2, padding = {6, 10}, radius = 10,
-    border = k == picked and "accent" or nil,
-    on_click = function() select(k) end,
-    ui.row{padding = {0, 0, 0, x}, height = 22, align = "end", above},
-    ui.row{padding = {bob, 0, 8 - math.max(0, math.min(8, bob)), x}, gap = 4, align = "center", children = school},
-    ui.row{padding = {0, 0, 0, x},
-      ui.label{name(c), size = 11, nowrap = true, style = k == picked and "bold" or "dim"}},
-  }
+  bubbles = up
 end
 
-local function pond(width)
-  if #order == 0 then return empty() end
-  local inner = width - 32 - 24
-  local waves = ("~ ˜ "):rep(math.floor(inner / 12) + 2)
-  local shift = (tick % 4) + 1
-  local lanes = {}
-  -- In a steady order (not by urgency), so fish don't swap lanes.
+-- A speech bubble over (x, y), kept inside the tank.
+local function say(c, x, y, text, fill, ink)
+  if #text > 60 then text = text:sub(1, 57) .. "…" end
+  local tw, th = c:measure(text, {size = 12})
+  local w, h = tw + 16, th + 10
+  local bx = math.max(6, math.min(W - w - 6, x - w / 2))
+  local by = math.max(30, y - h - 12)
+  c:rect(bx, by, w, h, {fill = fill, radius = 8})
+  c:path({x - 6, by + h - 1, x + 6, by + h - 1, x, by + h + 7}, {fill = fill, closed = true})
+  c:text(bx + 8, by + 5, text, {size = 12, color = ink})
+end
+
+local function drawPond(c)
+  W, H = c.width, c.height
+  local t = c.time
+  step(math.min(c.dt, 0.1), t)
+  c:clear("#0b2233")
+  for i = 0, 3 do -- light from above
+    local x = (i + 0.5) * W / 4 + math.sin(t * 0.3 + i) * 30
+    c:path({x - 30, 0, x + 30, 0, x + 120, H, x - 60, H}, {fill = "#9fd8ff", alpha = 0.05})
+  end
+  local wave = {}
+  for x = 0, W + 16, 16 do
+    wave[#wave + 1] = x
+    wave[#wave + 1] = 22 + math.sin(x / 40 + t * 2) * 3
+  end
+  c:path(wave, {stroke = "#6fb7d8", width = 2})
+  c:rect(0, H - 34, W, 34, {fill = "#c2a36b"})
+  for i = 1, math.max(4, math.floor(W / 90)) do
+    local x0 = (i - 0.5) * W / math.max(4, math.floor(W / 90))
+    local pts = {}
+    for k = 0, 7 do
+      pts[#pts + 1] = x0 + math.sin(t * 1.3 + k * 0.6 + i) * k * 2
+      pts[#pts + 1] = H - 34 - k * (10 + (i % 3) * 4)
+    end
+    c:path(pts, {stroke = i % 2 == 0 and "#2f9e6e" or "#3fb37f", width = 4})
+  end
+  for _, b in ipairs(bubbles) do c:circle(b.x, b.y, b.r, {stroke = "#cfefff", width = 1.2, alpha = 0.6}) end
+
+  -- In a steady order, so the picked one and the bubbles draw on top.
   local keys = {}
-  for k in pairs(claudes) do keys[#keys + 1] = k end
+  for k in pairs(fish) do if k ~= picked then keys[#keys + 1] = k end end
   table.sort(keys)
-  for _, k in ipairs(keys) do lanes[#lanes + 1] = lane(k, claudes[k], inner) end
-  local weeds = {}
-  for i = 1, math.max(3, math.floor(inner / 70)) do
-    weeds[#weeds + 1] = ui.spacer{}
-    weeds[#weeds + 1] = ui.box{width = 5, radius = 3, bg = "green",
-      height = math.floor(22 + 7 * math.sin(i * 1.7) + 4 * math.sin(tick / 6 + i))}
+  if fish[picked] then keys[#keys + 1] = picked end
+  for _, k in ipairs(keys) do
+    local f, cl = fish[k], claudes[k]
+    local spr = sprites[cl.state] or sprites.running
+    local right = f.vx > 0
+    for i, y in ipairs(f.fry) do
+      c:sprite(spr, y.x, y.y, {center = true, scale = 1.3, flip = (y.vx or 0) > 0,
+        frame = math.floor(t * 6 + i) % 2 + 1, alpha = 0.9})
+    end
+    local angle = 0
+    if cl.state == "blocked" then angle = math.sin(f.phase) * 0.3
+    elseif cl.state ~= "error" then angle = math.max(-0.35, math.min(0.35, (right and 1 or -1) * f.vy / 100)) end
+    if k == picked then c:circle(f.x, f.y, 30, {stroke = "#ffffff", width = 1.5, alpha = 0.5}) end
+    c:sprite(spr, f.x, f.y, {center = true, scale = 3.5, flip = right, flip_y = cl.state == "error",
+      angle = angle, frame = math.floor(f.phase) % 2 + 1})
+    -- In a small tank, only the picked fish and those that need you say who they are.
+    local label = (W >= 600 or k == picked or cl.state == "blocked") and name(cl) or ""
+    local lw = c:measure(label, {size = 11, bold = k == picked})
+    c:text(math.max(lw / 2 + 4, math.min(W - lw / 2 - 4, f.x)), f.y + 20, label, {size = 11, align = "center", color = "#cfe3f0",
+      alpha = k == picked and 1 or 0.7, bold = k == picked})
+
+    if cl.state == "done" then
+      c:text(f.x, f.y - 30, "✓", {size = 16, bold = true, color = "#7bd389", align = "center"})
+    elseif cl.state == "idle" then
+      for i = 0, 2 do
+        local p = (t * 0.35 + i / 3) % 1
+        c:text(f.x + (right and 14 or -14) + p * 12, f.y - 16 - p * 26, "z",
+          {size = 9 + p * 7, color = "#cfefff", alpha = 1 - p})
+      end
+    end
   end
+  -- Questions over everything.
+  for _, k in ipairs(keys) do
+    local f, cl = fish[k], claudes[k]
+    if cl.state == "blocked" then
+      say(c, f.x, f.y - 16, cl.msg ~= "" and cl.msg or "needs you", "#fff4d6", "#3d2f17")
+    end
+  end
+  if next(fish) == nil then
+    c:text(W / 2, H / 2, loading and "Looking…" or "No Claude sessions running", {align = "center", valign = "middle", color = "#cfe3f0"})
+  end
+end
+
+-- The fish nearest a press, if it's close enough.
+local function fishAt(x, y)
+  local best, bd
+  for k, f in pairs(fish) do
+    local d = (f.x - x) ^ 2 + (f.y - y) ^ 2
+    if d < 34 * 34 and (not bd or d < bd) then best, bd = k, d end
+  end
+  return best
+end
+
+local function pond()
   local c = picked and claudes[picked]
-  return ui.card{grow = 1, gap = 6, padding = 12, bg = "#4a90d926", -- a little water, over any theme
-    ui.label{waves:sub(shift, shift + math.floor(inner / 4.6)), style = "dim", nowrap = true},
-    ui.scroll{id = "pond", grow = 1, gap = 4, children = lanes},
-    ui.row{align = "end", height = 32, children = weeds},
+  return ui.column{grow = 1, gap = 10,
+    ui.canvas{id = "pond", grow = 1, animate = true, draw = drawPond,
+      on_press = function(x, y)
+        local k = fishAt(x, y)
+        if k then select(k) end
+      end},
     c and c.state == "blocked" and ui.column{gap = 6,
       ui.label{name(c) .. ": " .. (c.msg ~= "" and c.msg or "needs you"), style = "warning", nowrap = true},
       answerBar(c)} or false,
   }
 end
-
-ui.every(120, function()
-  if prefs.view == 3 then swim() end
-end)
 
 ------------------------------------------------------------------ the app --
 
@@ -566,7 +641,7 @@ ui.run{
     local wide = size.width >= 760 -- room for the screen beside the list
     local body
     if prefs.view == 3 then
-      body = pond(size.width)
+      body = pond()
     elseif prefs.view == 2 then
       body = wide and ui.row{gap = 12, grow = 1,
         ui.column{grow = 1, width = "55%", agentGraph()},
