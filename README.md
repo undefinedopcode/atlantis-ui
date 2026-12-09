@@ -60,7 +60,9 @@ pressed); a press closes it, and it returns a handle with `close()`.
 fn}, ...}}` (or a function giving the list) gives the app commands: each
 `key` runs its command (while typing in an input, only keys with ctrl,
 alt or super), and ctrl+k or ctrl+shift+p (or `ui.palette()`) opens a
-palette that finds them by name. Rows and columns take `wrap = true`.
+palette that finds them by name. `ui.quit()` ends the app, and
+`ui.focused()` is the id of what has focus (`""` for none: a key
+handler can leave typing alone). Rows and columns take `wrap = true`.
 Tab moves focus, Enter clicks, ctrl+c quits. Layout fields
 are puddle's, in pixels.
 
@@ -389,7 +391,12 @@ API method, `run{...}` for any subcommand, `sessions()`, `blocks(s)`,
 `capture(b)`, `send(b, text)`, `send_key(b, keys...)`, `here`, and
 `on(type, fn)` for events. Each runs synchronously, or, given a
 callback as its last argument, in the background:
-`atl.sessions(function(list, err) ... end)`. To show a terminal live, use a `ui.terminal` node rather than polling `capture`. `examples/sessions.lua` is a session browser with one.
+`atl.sessions(function(list, err) ... end)`. `call`, `capture` and
+`send` take a table of flags after their arguments, `{session = s,
+server = "unix:///run/user/1000/rex/server.sock", client = c}`, to act
+in another session, on another server (one atlantis UI can watch Rex's
+sessions too) or through one app: `atl.call("session.list", nil,
+{server = ep})`. To show a terminal live, use a `ui.terminal` node rather than polling `capture`. `examples/sessions.lua` is a session browser with one.
 
 A UI comes back when the server restarts: atlui reports how to start it
 again (OSC 7577, program resume) as `atlui <script's path>`, by name
@@ -455,7 +462,8 @@ end)
 - Reading: `app:text(id)` (a label's text, an input's value, a log's
   lines), `app:has(text)` (anywhere: nodes, dialogs, toasts),
   `app:all_text()`, `app:shows(id)`, `app:focused()`, `app:copied()`,
-  `app:quit()` (asked to), `app:error()`, `app:png(file)`.
+  `app:quit()` (asked to), `app:error()`, `app:png(file)`;
+  `app:close()` ends it early (each test's app closes at its end).
 - Checking: `test.eq(got, want, what)`, `test.ok(v, what)`,
   `test.contains(s, part)`, or Lua's `error`. A script error while it's
   driven fails the test with the error and its line.

@@ -32,6 +32,8 @@ Next to this file:
   | drag and drop: a board, a list put in order, dropped files | `board.lua` |
   | the small widgets | `widgets.lua` |
   | drawing your own: shapes, sprites, animation, the pointer | `aquarium.lua` |
+  | several servers and sessions at once, a canvas scene of live state | `claudes.lua` |
+  | the smallest app, and its tests | `counter.lua`, `counter_test.lua`, `todo_test.lua` |
 
 ## How to work
 
@@ -144,6 +146,11 @@ ui.after(0, load)                        -- first load: after the start
   once at the top. Keep the scene's state outside `draw`, move things by
   `c.dt`, and check it with `--png-wait` (frames run on the simulated
   clock too). reference.md has every option.
+- **On any node**: `tooltip = "..."`, `context_menu = {...}` (a right
+  press), `drag = value` with `on_drop` on the target, `on_reorder` on a
+  container (its children put in order by dragging), and `on_files` for
+  files dropped on the pane. Menus: `ui.menubar`, `ui.menu`. Messages:
+  `ui.toast(text, {kind = "error"})`. `ui.quit()` ends the app.
 - **Remembering** what the user arranged (tabs, filters, divider
   positions): `local prefs = require("store").keep("prefs", {tab = 1})`,
   then use `prefs` as a table; it's saved when it changes.
@@ -197,7 +204,10 @@ Without `--unsafe` a script is sandboxed; write it to work that way.
   `send_key(b, keys...)`, `here`, `on(type, fn)` for events,
   `call(method, args)` for any API method, `run{...}` for any CLI
   subcommand. Each blocks, or with a callback last runs in the
-  background: `atl.sessions(function(list, err) ... end)`.
+  background: `atl.sessions(function(list, err) ... end)`. A table
+  of flags after the arguments reaches past the pane's own server and
+  session: `atl.call("session.list", nil, {server = ep})`, `{session =
+  s}`, `{client = c}`.
 - To show another terminal live, in colour, use
   `ui.terminal{block = "dev", session = s, input = true, grow = 1}`
   (a log underneath: `filter`, `highlight`, `follow`; `every` ms, 1000)
