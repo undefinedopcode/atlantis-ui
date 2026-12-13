@@ -33,6 +33,7 @@ Next to this file:
   | the small widgets | `widgets.lua` |
   | drawing your own: shapes, sprites, animation, the pointer | `aquarium.lua` |
   | several servers and sessions at once, a canvas scene of live state | `claudes.lua` |
+  | following many files at once, a timeline drawn on a canvas, fixtures in tests | `claudework.lua`, `claudework_test.lua` |
   | the smallest app, and its tests | `counter.lua`, `counter_test.lua`, `todo_test.lua` |
 
 ## How to work
