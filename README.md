@@ -361,11 +361,11 @@ one CPU since the last call, `started`), `proc.system()` (`cpus`, `cpu`,
 monitor.
 
 `require("log")` keeps logs, however long, outside Lua: `log.new{max =
-100000}`, then `l:follow(path)` (as `tail -F`: rotation, truncation, a
-file not there yet), `l:append(...)`, `l:clear()`, `l:count(text)`,
+100000}`, then `l:follow(path, {back = bytes})` (as `tail -F`: rotation, truncation, a
+file not there yet; it starts `back` bytes from the end, 256 KB), `l:append(...)`, `l:clear()`, `l:count(text)`,
 `l:tail(n)`, `l:status()`, `#l`; and `l:run{"journalctl", "-f"}` for
 a command `exec.allow` lists (or any, with `--unsafe`). Without `--unsafe` a script follows only files named after it on
-the command line (`atlui logs.lua /var/log/app.log`, its `arg[1]`).
+the command line, or in folders named there (`atlui logs.lua /var/log/app.log`, its `arg[1]`).
 `require("fs")` lists folders, read-only: `fs.list(dir)` (folders
 first: `name`, `path`, `dir`, `link`, `size`, `modified`) and
 `fs.stat(path)` and `fs.read(path)` (text up to 8 MB), under paths
@@ -452,7 +452,8 @@ end)
 - `test.open(script, {args = {...}, size = "120x40", allow = true,
   atlantis_cmd = "./fake-atlantis"})`: `allow` answers `exec.allow` and
   `http.allow` (the commands run for real); `atlantis_cmd` stands in a
-  script for the atlantis command.
+  script for the atlantis command. An `args` path to something beside
+  the test file (a fixture) is found there, wherever the tests run from.
 - Driving: `app:click(id)` or `app:click{text = "Save"}` (`, "right"`
   for the right button), `app:hover(id)`, `app:type(text)` into what has focus,
   `app:key(name, ...)`, `app:paste(text)`, `app:wait(ms)` (timers run on

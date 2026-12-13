@@ -51,6 +51,11 @@ func TestLogModule(t *testing.T) {
 	if b.L.GetGlobal("ok") != lua.LNil || !strings.Contains(lua.LVAsString(b.L.GetGlobal("why")), "command line") {
 		t.Fatalf("followed %s: %v %v", other, b.L.GetGlobal("ok"), b.L.GetGlobal("why"))
 	}
+	// In a folder named after the script: may be followed.
+	c := load(t, strings.Replace(logScript, "arg[1]", "'"+other+"'", 1), Options{Args: []string{dir}})
+	if c.L.GetGlobal("ok") != lua.LTrue {
+		t.Fatalf("refused in a named folder: %v", c.L.GetGlobal("why"))
+	}
 	b.L.DoString(`run_ok, run_why = l:run{"journalctl", "-f"}`)
 	if b.L.GetGlobal("run_ok") != lua.LNil || !strings.Contains(lua.LVAsString(b.L.GetGlobal("run_why")), "exec.allow") {
 		t.Fatalf("run without exec.allow: %v %v", b.L.GetGlobal("run_ok"), b.L.GetGlobal("run_why"))

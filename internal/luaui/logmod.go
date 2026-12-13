@@ -22,8 +22,6 @@ package luaui
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -60,22 +58,6 @@ func (s *logSource) lines() logbuf.Lines {
 
 // may is whether path may be followed: --unsafe, or named on the
 // command line.
-func (a *App) may(path string) bool {
-	if a.opts.Unsafe {
-		return true
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return false
-	}
-	for _, arg := range append(append([]string{}, a.opts.Args...), a.dropped...) {
-		if x, err := filepath.Abs(arg); err == nil && x == abs {
-			return true
-		}
-	}
-	return false
-}
-
 // logChanged renders again soon after lines come: at most every 50 ms.
 func (a *App) logChanged() {
 	a.mu.Lock()
@@ -135,13 +117,9 @@ func (a *App) logModule(L *lua.LState) int {
 		"follow": func(L *lua.LState) int {
 			s := check(L)
 			path := L.CheckString(2)
-			if strings.HasPrefix(path, "~/") {
-				if home, err := os.UserHomeDir(); err == nil {
-					path = filepath.Join(home, path[2:])
-				}
-			}
-			if !a.may(path) {
-				return fail(L, path+": only files named on the command line (atlui script.lua FILE...) may be followed without --unsafe")
+			path = expandHome(path)
+			if !a.mayRead(path) {
+				return fail(L, path+": only files named on the command line (atlui script.lua FILE...), or in folders named there, may be followed without --unsafe")
 			}
 			back := int64(256 << 10)
 			if o, ok := L.Get(3).(*lua.LTable); ok {

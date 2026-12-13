@@ -354,7 +354,15 @@ func RunTests(path string, out io.Writer, o Options) (TestResult, error) {
 		ao.Args = nil
 		if args, ok := opts.RawGetString("args").(*lua.LTable); ok {
 			for i := 1; i <= args.MaxN(); i++ {
-				ao.Args = append(ao.Args, lua.LVAsString(args.RawGetInt(i)))
+				a := lua.LVAsString(args.RawGetInt(i))
+				// A path to something beside the test (a fixture) is
+				// found from there, wherever the tests are run from.
+				if a != "" && !filepath.IsAbs(a) {
+					if _, err := os.Stat(filepath.Join(dir, a)); err == nil {
+						a = filepath.Join(dir, a)
+					}
+				}
+				ao.Args = append(ao.Args, a)
 			}
 		}
 		if c := lua.LVAsString(opts.RawGetString("atlantis_cmd")); c != "" {
